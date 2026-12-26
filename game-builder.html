@@ -1,0 +1,2429 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>GAME-BUILDER — タイピングでゲームを作って、そのまま遊ぶ</title>
+<meta name="theme-color" content="#080604">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700;800&family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#040301;
+  --bg-2:#080604;
+  --rule:#191510;
+  --rule-2:#2b241b;
+  --text:#ece8dc;
+  --dim:#a39b8a;
+  --comment:#6e6859;
+  --note:#9a917e;
+  --lnum:#453f36;
+  --orange:#f2913b;
+  --orange-hi:#ffb25e;
+  --yellow:#e7b83d;
+  --cyan:#49c6e8;
+  --red:#ff6a56;
+  --green:#a8cf53;
+  --mono:"JetBrains Mono","SF Mono","Fira Code",Menlo,Consolas,"Noto Sans Mono","Noto Sans JP","Noto Sans CJK JP",monospace;
+  --gut:46px;
+  --gap:14px;
+  --code-size:15px;
+  --code-lh:1.62;
+}
+*,*::before,*::after{box-sizing:border-box}
+html,body{height:100%}
+body{
+  margin:0;background:var(--bg);color:var(--text);
+  font-family:var(--mono);font-size:15px;line-height:1.65;
+  font-variant-ligatures:none;font-feature-settings:"calt" 0,"liga" 0,"dlig" 0;
+  overflow:hidden;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;
+  -webkit-tap-highlight-color:transparent;
+}
+button{font-family:inherit;color:inherit}
+::selection{background:rgba(242,145,59,.32);color:#fff}
+.hidden{display:none !important}
+
+/* ============ app frame ============ */
+.app{height:100vh;height:100dvh;display:flex;flex-direction:column;position:relative;overflow:hidden}
+.app::before{
+  content:"";position:absolute;inset:0;pointer-events:none;z-index:0;
+  background:
+    radial-gradient(900px 480px at 82% -14%, rgba(242,145,59,.075), transparent 62%),
+    radial-gradient(720px 420px at 0% 112%, rgba(73,198,232,.05), transparent 60%);
+}
+
+/* ============ top bar ============ */
+.topbar{
+  position:relative;z-index:5;flex:none;display:flex;align-items:center;gap:18px;
+  height:40px;padding:0 18px;border-bottom:1px solid var(--rule);
+  font-size:12.5px;color:var(--dim);background:rgba(4,3,1,.72);
+}
+.crumbs{display:flex;align-items:center;gap:7px;white-space:nowrap;min-width:0;overflow:hidden}
+.crumbs .glyph{color:var(--orange);font-weight:700;letter-spacing:-.06em}
+.crumbs .path{color:var(--comment)}
+.crumbs .sep{color:#38322a}
+.crumbs b{color:var(--text);font-weight:500}
+.top-right{margin-left:auto;display:flex;align-items:center;gap:12px}
+.top-hint{color:var(--comment);font-size:12px;white-space:nowrap}
+.sound-btn{
+  background:transparent;border:1px solid var(--rule-2);color:var(--dim);
+  padding:3px 11px 3px 9px;font-size:12px;cursor:pointer;white-space:nowrap;
+  transition:border-color .15s,color .15s;
+}
+.sound-btn:hover,.sound-btn:focus-visible{border-color:var(--orange);color:var(--text);outline:none}
+.sound-btn .kw{color:var(--orange)}
+
+/* ============ main / editor ============ */
+.main{position:relative;flex:1;min-height:0;display:flex;z-index:1}
+.editor{
+  flex:1;min-width:0;overflow-y:auto;overflow-x:hidden;position:relative;
+  scrollbar-width:thin;scrollbar-color:#221c15 transparent;
+}
+.editor::-webkit-scrollbar{width:10px}
+.editor::-webkit-scrollbar-thumb{background:#221c15;border:3px solid var(--bg)}
+.editor::-webkit-scrollbar-track{background:transparent}
+
+.minimap{
+  flex:none;width:84px;padding:20px 16px 0 0;overflow:hidden;
+  display:flex;flex-direction:column;gap:2px;align-items:flex-start;pointer-events:none;
+}
+.minimap i{display:block;height:2px;background:#2b251d;flex:none}
+.minimap i.hi{background:#8a5626}
+.minimap i.art{background:#4b3218}
+.minimap i.blank{background:transparent;height:2px}
+
+/* ============ screens ============ */
+.screen{max-width:1040px;margin:0 auto;padding:16px 24px 20px 22px;animation:fadein .28s ease}
+@keyframes fadein{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}
+
+/* ============ code list ============ */
+.code{
+  list-style:none;margin:0;padding:0;counter-reset:ln;
+  font-size:var(--code-size);line-height:var(--code-lh);
+  white-space:normal;
+}
+.code > li{
+  counter-increment:ln;position:relative;
+  display:grid;grid-template-columns:var(--gut) minmax(0,1fr);column-gap:var(--gap);
+  align-items:baseline;
+}
+.code > li::before{
+  content:counter(ln);grid-column:1;text-align:right;
+  color:var(--lnum);font-size:.8em;font-weight:400;
+  user-select:none;-webkit-user-select:none;position:relative;z-index:1;
+  transition:color .12s;
+}
+.code > li > .tx{grid-column:2;min-width:0;white-space:pre-wrap;overflow-wrap:anywhere;word-break:normal}
+
+/* tokens */
+.kw{color:var(--orange)}
+.op{color:var(--orange)}
+.fn{color:var(--yellow)}
+.st{color:var(--cyan)}
+.nu{color:var(--cyan)}
+.pw{color:#9d9483}
+.cm{color:var(--comment)}
+.note{color:var(--note)}
+.dim{color:var(--dim)}
+.okv{color:var(--green) !important}
+.badv{color:var(--red) !important}
+.q{color:var(--orange)}
+
+/* ASCII banner */
+.code > li.art-line{font-size:clamp(7px,1.95vw,19px);line-height:1.02;letter-spacing:0}
+.code > li.art-line::before{font-size:12px}
+.code > li.art-line .tx{white-space:pre;overflow-wrap:normal}
+.art{
+  color:transparent;
+  background:linear-gradient(90deg,#9ad8ff 0%,#49c6e8 46%,#2a7fb8 100%);
+  -webkit-background-clip:text;background-clip:text;
+}
+
+/* caret line */
+.code > li.caret-line{background:linear-gradient(90deg,rgba(242,145,59,.07),rgba(242,145,59,0) 70%)}
+.code > li.caret-line::before{color:var(--orange)}
+.code > li.caret-line .tx::before{
+  content:"▌";color:var(--orange);animation:blink 1.05s steps(1) infinite;
+}
+@keyframes blink{0%,62%{opacity:1}63%,100%{opacity:0}}
+
+/* ============ interactive code lines ============ */
+.act > .run,.act > .flag{
+  grid-column:2;display:flex;align-items:baseline;flex-wrap:wrap;gap:0 20px;
+  width:auto;margin:0 0 0 calc(-1 * (var(--gut) + var(--gap)));
+  padding:1px 10px 1px calc(var(--gut) + var(--gap));
+  border:0;background:transparent;color:inherit;text-align:left;
+  font:inherit;line-height:inherit;cursor:pointer;position:relative;z-index:0;
+  white-space:normal;transition:background .12s;
+}
+.run::after,.flag::after{
+  content:"";position:absolute;left:0;top:3px;bottom:3px;width:2px;
+  background:var(--orange);opacity:0;transition:opacity .12s;
+}
+.run:hover,.flag:hover,.run:focus-visible,.flag:focus-visible{
+  background:linear-gradient(90deg,rgba(242,145,59,.14),rgba(242,145,59,.05) 52%,rgba(242,145,59,0) 88%);
+  outline:none;
+}
+.run:hover::after,.flag:hover::after,.run:focus-visible::after,.flag:focus-visible::after{opacity:1}
+.code > li.act:has(.run:hover)::before,
+.code > li.act:has(.run:focus-visible)::before,
+.code > li.act:has(.flag:hover)::before,
+.code > li.act:has(.flag:focus-visible)::before{color:var(--orange)}
+
+.cp{flex:none;white-space:pre}
+.run .cp{min-width:30ch}
+.flag .cp{min-width:16ch;padding-left:2ch}
+.rbtn .cp{min-width:24ch}
+.cmt{flex:1 1 auto;min-width:0;white-space:pre-wrap}
+.cmt .meta{color:#78705e;font-size:.9em}
+.go{
+  flex:none;margin-left:auto;color:#8c6437;font-size:.86em;white-space:nowrap;
+  opacity:.72;transition:color .12s,opacity .12s;font-weight:500;
+}
+.run:hover .go,.run:focus-visible .go,.flag:hover .go,.flag:focus-visible .go{color:var(--orange-hi);opacity:1}
+kbd{
+  font-family:inherit;font-size:.88em;border:1px solid #3d3325;padding:0 5px;
+  color:inherit;background:rgba(255,255,255,.02);margin:0 2px;
+}
+
+/* config toggle lines */
+.flag .box{color:#6b6455;transition:color .12s}
+.flag .state{font-size:.8em;letter-spacing:.14em;color:#5d5546;font-weight:600}
+.flag.on .box{color:var(--yellow)}
+.flag.on .state{color:var(--yellow)}
+.flag.on .st{color:#ffd166}
+.flag.on{background:linear-gradient(90deg,rgba(231,184,61,.09),rgba(231,184,61,.02) 55%,rgba(231,184,61,0) 85%)}
+.flag.on::after{background:var(--yellow);opacity:1}
+
+/* ============ game screen ============ */
+.cbar{display:inline-block;width:150px;height:10px;border:1px solid #3d3325;background:#0d0a06;vertical-align:middle;margin:0 8px}
+.cbar i{display:block;height:100%;background:var(--cyan);transition:width .25s}
+.cbar.y i{background:var(--yellow)}
+.cbar.low i{background:var(--red)}
+.num{font-weight:700;font-size:1.12em}
+.num.low{color:var(--red);animation:pulse .8s infinite}
+@keyframes pulse{50%{opacity:.5}}
+
+.jp-line .tx{font-size:1.02em;color:var(--note)}
+.jp-line .ex-tag{color:var(--yellow);font-weight:600;letter-spacing:.08em}
+.prompt-line{--fs:clamp(19px,2.5vw,30px);font-size:var(--fs);line-height:1.35}
+.prompt-line::before{font-size:12px}
+.prompt-line .tx{display:block;white-space:pre-wrap;overflow-wrap:anywhere}
+.prompt-line.miss .tx{animation:shake .2s}
+.prompt-line.miss{background:linear-gradient(90deg,rgba(255,106,86,.14),rgba(255,106,86,0) 80%)}
+.prompt-line.hit{background:linear-gradient(90deg,rgba(231,184,61,.16),rgba(231,184,61,0) 85%)}
+@keyframes shake{25%{transform:translateX(-4px)}75%{transform:translateX(4px)}}
+
+.t-done{color:var(--yellow)}
+.t-todo{color:var(--cyan)}
+.t-cur{background:var(--cyan);color:#03161c;box-shadow:0 0 22px rgba(73,198,232,.35)}
+.prompt-line .t-done{color:var(--yellow) !important}
+.prompt-line .t-todo{color:var(--cyan) !important}
+.prompt-line .t-cur{background:var(--cyan) !important;color:#03161c !important}
+.prompt-line.miss .t-cur{background:var(--red) !important;box-shadow:0 0 22px rgba(255,106,86,.4)}
+.prompt-line .ch{white-space:pre}
+
+.miss-pop{
+  position:absolute;right:2px;top:50%;transform:translateY(-50%);
+  font-size:13px;color:var(--red);font-weight:700;letter-spacing:.1em;
+  opacity:0;pointer-events:none;white-space:nowrap;
+}
+.miss-pop.show{animation:missanim .5s ease}
+@keyframes missanim{0%{opacity:1;transform:translateY(-50%) scale(1.25)}100%{opacity:0;transform:translateY(-90%)}}
+
+/* paused: hide prompt */
+.paused-hide #q-label,.paused-hide #ja-text,.paused-hide #prompt-tx{visibility:hidden}
+
+/* log lines */
+.log-line .tx{color:var(--dim)}
+.log-line .tag{color:var(--green)}
+
+/* ============ result screen ============ */
+.result-wrap{display:flex;gap:40px;align-items:flex-start}
+.result-wrap .code{flex:1;min-width:0}
+.grade{flex:none;text-align:right;padding:30px 6px 0 0;min-width:190px}
+.g-label{font-size:11px;letter-spacing:.36em;color:var(--comment);font-weight:600}
+.g-rank{font-size:clamp(96px,12.6vw,176px);font-weight:800;line-height:.98;letter-spacing:-.05em;margin-top:4px}
+.g-msg{font-size:13px;color:var(--dim);margin-top:8px}
+.g-S{color:#ffd257;text-shadow:0 0 30px rgba(255,210,87,.35)}
+.g-A{color:var(--orange);text-shadow:0 0 28px rgba(242,145,59,.3)}
+.g-B{color:var(--cyan);text-shadow:0 0 24px rgba(73,198,232,.22)}
+.g-C{color:var(--text)}
+.g-D{color:var(--yellow)}
+.g-E,.g-F{color:var(--red);text-shadow:0 0 24px rgba(255,106,86,.25)}
+.grade{animation:fadein .4s ease .55s both}
+
+#code-result > li{opacity:0;animation:linein .24s ease forwards;animation-delay:calc(var(--k,0) * 55ms)}
+#code-result.instant > li{animation:none;opacity:1}
+#code-result.instant > .act{opacity:1}
+@keyframes linein{from{opacity:0;transform:translateX(-7px)}to{opacity:1;transform:none}}
+
+/* ============ play screen (built game) ============ */
+#screen-play{max-width:920px}
+.play-head{display:flex;align-items:baseline;gap:6px 18px;flex-wrap:wrap;margin-top:4px}
+.play-head .pv-sub{flex-basis:100%;width:100%;margin-top:2px}
+.pv-head{display:flex;align-items:baseline;gap:6px 16px;flex-wrap:wrap}
+.pv-head .pv-sub{flex-basis:100%;width:100%}
+.pv-title{font-size:20px;font-weight:800;color:var(--orange-hi)}
+.pv-sub{font-size:12px;color:var(--comment);line-height:1.7}
+.play-panel{
+  border:1px solid var(--rule-2);background:#0b0805;border-radius:2px;
+  padding:22px;margin:14px 0 4px;min-height:460px;
+  display:flex;flex-direction:column;gap:14px;
+}
+.play-panel *{font-family:var(--mono)}
+.pv-label{font-size:11px;color:var(--comment);letter-spacing:.08em;margin-bottom:6px}
+.gbtn{
+  cursor:pointer;background:#161009;border:1px solid #3d3325;color:var(--text);
+  padding:9px 20px;font-size:14px;transition:border-color .15s,background .15s,opacity .15s;
+  align-self:flex-start;
+}
+.gbtn:hover,.gbtn:focus-visible{border-color:var(--orange);background:rgba(242,145,59,.12);outline:none}
+.gbtn:disabled{opacity:.35;cursor:default}
+.gbtn.primary{border-color:var(--orange);color:var(--orange-hi)}
+.gbtn-row{display:flex;gap:10px;flex-wrap:wrap}
+.bigmsg{font-size:clamp(20px,3vw,28px);font-weight:800;color:var(--yellow);text-align:center;padding:12px 0 4px;letter-spacing:.04em}
+.bigmsg.lose{color:var(--red)}
+.bigmsg.win{color:var(--green)}
+.bigmsg.draw{color:var(--cyan)}
+
+/* ============ ◆ カラーカードバトル (UNO風・独自デザイン) ============ */
+.cc-table{
+  border:1px solid #223047;background:
+    radial-gradient(560px 260px at 50% 0%, rgba(73,198,232,.07), transparent 62%),
+    #0a0e15;
+  padding:16px;display:flex;flex-direction:column;gap:12px;
+}
+.cc-turn{font-size:13px;font-weight:700;color:var(--orange-hi);letter-spacing:.06em;min-height:20px}
+.cc-zone{border:1px solid transparent;padding:10px 12px;border-radius:4px;transition:border-color .2s,background .2s}
+.cc-zone.active{border-color:rgba(242,145,59,.65);background:rgba(242,145,59,.05)}
+.cc-row{display:flex;align-items:flex-end;gap:26px;flex-wrap:wrap}
+.cc-slot{display:flex;flex-direction:column;align-items:center;gap:8px}
+.cc-hand{display:flex;gap:10px;flex-wrap:wrap;min-height:96px;align-items:flex-end}
+.cc-cpu{display:flex;gap:6px;flex-wrap:wrap;min-height:52px;align-items:center}
+.ccard{
+  width:62px;height:88px;border-radius:6px;background:#141b28;border:2px solid #2a3850;
+  position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  gap:2px;color:#fff;font-weight:800;font-size:24px;
+  box-shadow:0 3px 9px rgba(0,0,0,.55);flex:none;padding:0;
+}
+.ccard::before{
+  content:"";position:absolute;inset:7px;background:var(--cc,#333);
+  clip-path:polygon(50% 0,100% 50%,50% 100%,0 50%);opacity:.92;
+}
+.ccard.c-red::before{background:#e0564a}
+.ccard.c-blue::before{background:#4a8fe0}
+.ccard.c-green::before{background:#4ab86a}
+.ccard.c-yellow::before{background:#e0b84a}
+.ccard.c-wild::before{background:conic-gradient(from 45deg,#e0564a 0 25%,#e0b84a 0 50%,#4ab86a 0 75%,#4a8fe0 0)}
+.ccard .v{position:relative;z-index:1;text-shadow:0 1px 3px rgba(0,0,0,.75);line-height:1}
+.ccard .lbl{position:relative;z-index:1;font-size:8px;letter-spacing:.14em;opacity:.9;font-weight:600}
+.ccard.back{background:#1a2230;border-color:#33405a}
+.ccard.back::before{content:none}
+.ccard.back .vb{color:var(--orange);font-size:13px;font-weight:800;letter-spacing:.08em}
+.ccard.small{width:34px;height:48px;border-width:1px}
+.ccard.small .v{font-size:0}
+button.ccard{cursor:pointer;transition:transform .12s,outline-color .12s;outline:2px solid transparent;outline-offset:1px}
+button.ccard.playable{outline-color:#ffd257}
+button.ccard.playable:hover{transform:translateY(-8px)}
+button.ccard:disabled{cursor:default;opacity:.62}
+.cc-msg{font-size:14px;color:var(--yellow);min-height:24px;line-height:1.6}
+.cc-cur{font-size:13px;color:var(--dim)}
+.cc-cur b{font-size:16px}
+.cc-wild{display:flex;gap:12px;align-items:center;font-size:13px;color:var(--dim);flex-wrap:wrap;
+  border:1px dashed #3a4a63;padding:10px 14px;background:rgba(73,198,232,.04)}
+.ccpick{
+  width:40px;height:40px;border:none;background:var(--cc);cursor:pointer;padding:0;flex:none;
+  clip-path:polygon(50% 0,100% 50%,50% 100%,0 50%);transition:transform .12s;
+}
+.ccpick:hover,.ccpick:focus-visible{transform:scale(1.16);outline:none}
+
+/* ============ ◇ NEON 21 (ブラックジャック・独自デザイン) ============ */
+.bj-zone{border:1px solid #1e3348;padding:12px 16px;background:#0a1018}
+.bj-zone.dealer{border-color:#3a2a1c;background:#120d07}
+.cardrow{display:flex;gap:10px;flex-wrap:wrap;min-height:96px;align-items:center}
+.ncard{
+  width:64px;height:92px;border-radius:8px;background:#0e1420;border:1px solid #2c4a66;
+  position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;
+  font-weight:700;font-size:22px;color:#cfeaff;flex:none;
+  box-shadow:0 0 14px rgba(73,198,232,.14), inset 0 0 18px rgba(73,198,232,.06);
+}
+.ncard .s{font-size:15px}
+.ncard.red{color:#ff9a8a;text-shadow:0 0 10px rgba(255,106,86,.4);box-shadow:0 0 14px rgba(255,106,86,.18), inset 0 0 18px rgba(255,106,86,.06)}
+.ncard.hole{color:transparent;text-shadow:none}
+.ncard.hole::after{
+  content:"◆";position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+  color:#3a6a92;font-size:22px;
+}
+.bj-total{font-size:13px;color:var(--dim);margin-top:6px}
+.bj-total b{color:var(--cyan);font-size:16px}
+.bj-zone.dealer .bj-total b{color:var(--orange-hi)}
+
+/* ============ ⚔ RPG ============ */
+.combat{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.fighter{border:1px solid var(--rule-2);padding:12px 14px;background:#120d08}
+.fighter .fname{font-size:15px;font-weight:700;color:var(--text)}
+.fighter .flv{font-size:11px;color:var(--comment)}
+.statbar{height:16px;background:#181209;border:1px solid #3d3325;margin-top:8px;position:relative;overflow:hidden}
+.statbar i{display:block;height:100%;background:repeating-linear-gradient(90deg,#a8cf53 0 14px,#8fb744 14px 16px);transition:width .3s}
+.statbar.mp i{background:repeating-linear-gradient(90deg,#49c6e8 0 14px,#37a3c4 14px 16px)}
+.statbar.en i{background:repeating-linear-gradient(90deg,#ff6a56 0 14px,#d64a38 14px 16px)}
+.statbar span{position:absolute;inset:0;text-align:center;font-size:10px;line-height:16px;color:#fff}
+#rpg-log{
+  font-size:13px;color:var(--dim);border:1px dashed var(--rule-2);
+  padding:10px 14px;min-height:120px;max-height:150px;overflow-y:auto;line-height:1.7;
+}
+#rpg-log b{color:var(--yellow)}
+#rpg-log .g{color:var(--green)}
+#rpg-log .r{color:var(--red)}
+
+/* ============ pause overlay ============ */
+#pause-overlay{
+  position:absolute;inset:0;z-index:30;background:rgba(4,3,1,.9);
+  -webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px);
+  display:flex;align-items:center;justify-content:center;padding:24px;
+  animation:fadein .16s ease;
+}
+.paused-box{
+  border:1px solid var(--rule-2);background:#080604;padding:22px 28px 20px;
+  min-width:min(500px,100%);max-width:560px;box-shadow:0 26px 70px rgba(0,0,0,.65);
+}
+.paused-box .p-line{font-size:14.5px;line-height:1.95;white-space:pre-wrap}
+.paused-box .p-hint{color:var(--comment);font-size:12.5px;margin-top:8px}
+#cfg-overlay{
+  position:absolute;inset:0;z-index:40;background:rgba(4,3,1,.9);
+  -webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px);
+  display:flex;align-items:center;justify-content:center;padding:24px;
+  animation:fadein .16s ease;
+}
+#cfg-overlay .paused-box{display:flex;flex-direction:column;gap:10px}
+.caret{display:inline-block;width:.55em;height:1.05em;background:var(--orange);vertical-align:-.16em;margin-left:4px;animation:blink 1.05s steps(1) infinite}
+.resume{
+  margin-top:0;background:transparent;border:1px solid var(--rule-2);padding:8px 16px;
+  font-size:14px;cursor:pointer;text-align:left;transition:border-color .15s,background .15s;
+}
+.resume:hover,.resume:focus-visible{border-color:var(--orange);background:rgba(242,145,59,.1);outline:none}
+.resume .op{color:var(--orange)}
+.resume .st{color:var(--cyan)}
+.resume .val{font-weight:700}
+
+/* ============ ▚ しんけいすいじゃく ============ */
+.mem-grid{display:grid;grid-template-columns:repeat(4,74px);gap:12px;justify-content:center}
+.mem-card{
+  width:74px;height:98px;border-radius:8px;border:2px solid #3d3325;
+  background:repeating-linear-gradient(45deg,#1a150f 0 8px,#241c12 8px 16px);
+  color:transparent;position:relative;cursor:pointer;padding:0;
+  font-size:32px;font-weight:800;box-shadow:0 3px 9px rgba(0,0,0,.5);
+  transition:transform .12s,border-color .12s;
+}
+.mem-card:hover{transform:translateY(-4px)}
+.mem-card .q{color:#5d5546;font-size:26px}
+.mem-card.open{background:#0e1420;border-color:var(--cyan);color:var(--cc,#fff)}
+.mem-card.done{background:#0e1420;border-color:var(--green);color:var(--cc,#fff);opacity:.85;cursor:default}
+/* ============ ◉ リバーシ ============ */
+.rv-board{
+  display:grid;grid-template-columns:repeat(8,46px);gap:3px;justify-content:center;
+  background:#0e1420;border:2px solid #2c4a66;padding:8px;
+}
+.rv-cell{width:46px;height:46px;border:1px solid #1c2c40;background:#12202e;position:relative;padding:0}
+.rv-cell.can{cursor:pointer;background:#173248;outline:2px solid rgba(255,210,87,.55);outline-offset:-3px}
+.rv-cell.can:hover{background:#1e405c}
+.rv-d{position:absolute;inset:5px;border-radius:50%}
+.rv-d.black{background:radial-gradient(circle at 35% 30%, #4a4a52, #0a0a0e 70%);border:1px solid #000}
+.rv-d.white{background:radial-gradient(circle at 35% 30%, #ffffff, #b9c4cf 70%);border:1px solid #7c8894}
+.rv-hint{position:absolute;inset:38%;border-radius:50%;background:rgba(255,210,87,.5)}
+
+/* ============ ready screen (space to start) ============ */
+#screen-ready .rd-box{
+  border:1px solid var(--rule-2);background:#0b0805;padding:26px;
+  margin:14px 0 4px;display:flex;flex-direction:column;gap:14px;align-items:center;text-align:center;
+}
+#screen-ready .rd-title{font-size:22px;font-weight:800;color:var(--orange-hi)}
+#screen-ready .rd-sub{font-size:13px;color:var(--note);line-height:1.8;max-width:640px}
+#screen-ready .rd-count{font-size:clamp(52px,8vw,96px);font-weight:800;line-height:1.05;
+  color:var(--cyan);text-shadow:0 0 34px rgba(73,198,232,.4);min-height:1.1em}
+#screen-ready .rd-keys{font-size:14px;color:var(--dim)}
+#screen-ready .rd-keys kbd{border-color:var(--orange);color:var(--orange-hi)}
+
+/* ============ status bar ============ */
+.statusbar{
+  position:relative;z-index:5;flex:none;display:flex;align-items:center;gap:18px;
+  height:28px;padding:0 16px;border-top:1px solid var(--rule);
+  font-size:11.5px;color:#7a7364;background:#070503;white-space:nowrap;overflow:hidden;
+}
+.statusbar .seg{display:inline-flex;align-items:center;gap:6px}
+.statusbar .right{margin-left:auto;display:flex;gap:18px}
+.statusbar .branch{color:var(--orange)}
+.statusbar .pill{border:1px solid #2b241b;padding:0 7px;line-height:17px;color:#9a9180}
+.live-dot{width:6px;height:6px;background:#4a4338;display:inline-block;border-radius:50%}
+.st-running .live-dot{background:var(--yellow);animation:pulse 1s infinite}
+.st-paused .live-dot{background:var(--orange)}
+.st-done .live-dot{background:var(--cyan)}
+.st-ready .live-dot{background:#4a4338}
+
+/* ============ responsive ============ */
+@media (max-width:1080px){
+  .minimap{display:none}
+  .screen{padding-right:26px}
+}
+@media (max-width:760px){
+  :root{--gut:28px;--gap:10px;--code-size:13px}
+  .screen{padding:14px 14px 48px 10px}
+  .topbar{padding:0 12px;gap:10px}
+  .crumbs .path{display:none}
+  .top-hint{display:none}
+  .run,.flag{gap:0 12px}
+  .run .cp,.flag .cp,.rbtn .cp{min-width:0}
+  .cmt{flex-basis:100%}
+  .go{margin-left:0}
+  .result-wrap{flex-direction:column-reverse;gap:6px}
+  .grade{display:flex;align-items:baseline;gap:14px;text-align:left;padding:6px 0 0;min-width:0}
+  .g-rank{font-size:84px;margin-top:0}
+  .g-label{writing-mode:vertical-rl;letter-spacing:.2em}
+  .g-msg{margin-top:0}
+  .statusbar{gap:10px}
+  .hide-sm{display:none !important}
+  .cc-row{gap:14px}
+  .cc-hand{gap:6px}
+  .ccard{width:52px;height:74px;font-size:20px}
+  .combat{grid-template-columns:1fr}
+  .cbar{width:90px}
+  .mem-grid{grid-template-columns:repeat(4,58px);gap:8px}
+  .mem-card{width:58px;height:78px;font-size:24px}
+  .rv-board{grid-template-columns:repeat(8,38px)}
+  .rv-cell{width:38px;height:38px}
+}
+@media (hover:none){
+  .run .go,.flag .go{opacity:.95}
+}
+@media (prefers-reduced-motion: reduce){
+  *,*::before,*::after{animation-duration:.001ms !important;animation-delay:0ms !important;transition-duration:.001ms !important}
+}
+</style>
+</head>
+<body>
+<div class="app">
+
+  <!-- ===================== TOP BAR ===================== -->
+  <header class="topbar">
+    <div class="crumbs">
+      <span class="glyph">&lt;/&gt;</span>
+      <span class="path">~/game-builder</span><span class="sep">/</span><b id="fname">main.py</b>
+    </div>
+    <div class="top-right">
+      <span class="top-hint" id="top-hint">↑↓ えらぶ ・ Enter で実行</span>
+      <button class="sound-btn" id="cfg-btn" type="button" aria-label="設定を開く">⚙ config</button>
+      <button class="sound-btn" id="mute-btn" type="button" aria-label="効果音の切り替え">♪ sound=<span class="kw">True</span></button>
+    </div>
+  </header>
+
+  <div class="main">
+    <main class="editor" id="editor">
+
+      <!-- ===================== TITLE ===================== -->
+      <section class="screen" id="screen-title">
+        <ol class="code" id="code-title">
+          <li><span class="tx"><span class="cm">#!/usr/bin/env python3</span></span></li>
+          <li class="art-line"><span class="tx"><span class="cm">#</span> <span class="art">  ____    _    __  __ _____   ____  _   _ ___ _     ____  </span></span></li>
+          <li class="art-line"><span class="tx"><span class="cm">#</span> <span class="art"> / ___|  / \  |  \/  | ____| | __ )| | | |_ _| |   |  _ \ </span></span></li>
+          <li class="art-line"><span class="tx"><span class="cm">#</span> <span class="art">| |  _  / _ \ | |\/| |  _|   |  _ \| | | || || |   | | | |</span></span></li>
+          <li class="art-line"><span class="tx"><span class="cm">#</span> <span class="art">| |_| |/ ___ \| |  | | |___  | |_) | |_| || || |___| |_| |</span></span></li>
+          <li class="art-line"><span class="tx"><span class="cm">#</span> <span class="art"> \____/_/   \_\_|  |_|_____| |____/ \___/|___|_____|____/ </span></span></li>
+          <li><span class="tx"><span class="cm"># </span><span class="note">game_builder.py — タイピングでゲームを作って、そのまま遊ぶタイピングゲーム</span></span></li>
+          <li><span class="tx"><span class="kw">from</span> game_builder <span class="kw">import</span> <span class="fn">Game</span></span></li>
+          <li><span class="tx">game <span class="op">=</span> <span class="fn">Game</span><span class="op">(</span>sound<span class="op">=</span><span id="t-sound"><span class="kw">True</span></span><span class="op">,</span> config<span class="op">=</span><span id="t-cfg"></span><span class="op">)</span></span></li>
+          <li class="caret-line"><span class="tx">&#8203;</span></li>
+          <li><span class="tx"><span class="cm"># ── </span><span class="note">どのゲームを作る? えらんで実行</span><span class="cm">（クリック / ↑↓ + Enter）─────</span></span></li>
+
+          <li class="act">
+            <button class="run" type="button" data-game="color" aria-label="カラーカードバトルを作る">
+              <span class="cp">game<span class="op">.</span><span class="fn">build</span><span class="op">(</span><span class="st">"color"</span><span class="op">)</span></span>
+              <span class="cmt"><span class="cm"># </span><span class="note">カラーカードバトル ・ CPUと対戦するカードゲーム</span><span class="meta">   12問 ・ 時間無制限<span id="best-color"></span></span></span>
+              <span class="go">▸ run <kbd>⏎</kbd></span>
+            </button>
+          </li>
+          <li class="act">
+            <button class="run" type="button" data-game="blackjack" aria-label="ネオン21を作る">
+              <span class="cp">game<span class="op">.</span><span class="fn">build</span><span class="op">(</span><span class="st">"blackjack"</span><span class="op">)</span></span>
+              <span class="cmt"><span class="cm"># </span><span class="note">NEON 21 ・ トランプでディーラーと勝負</span><span class="meta">   12問 ・ 時間無制限<span id="best-blackjack"></span></span></span>
+              <span class="go">▸ run <kbd>⏎</kbd></span>
+            </button>
+          </li>
+          <li class="act">
+            <button class="run" type="button" data-game="memory" aria-label="しんけいすいじゃくを作る">
+              <span class="cp">game<span class="op">.</span><span class="fn">build</span><span class="op">(</span><span class="st">"memory"</span><span class="op">)</span></span>
+              <span class="cmt"><span class="cm"># </span><span class="note">しんけいすいじゃく ・ 16枚でペア合わせ</span><span class="meta">   12問 ・ 時間無制限<span id="best-memory"></span></span></span>
+              <span class="go">▸ run <kbd>⏎</kbd></span>
+            </button>
+          </li>
+          <li class="act">
+            <button class="run" type="button" data-game="rpg" aria-label="RPGバトルHARDを作る">
+              <span class="cp">game<span class="op">.</span><span class="fn">build</span><span class="op">(</span><span class="st">"rpg"</span><span class="op">)</span></span>
+              <span class="cmt"><span class="cm"># </span><span class="note">RPGバトル (HARD) ・ 強化されたスライムキングに挑む</span><span class="meta">   16問 ・ 時間無制限<span id="best-rpg"></span></span></span>
+              <span class="go">▸ run <kbd>⏎</kbd></span>
+            </button>
+          </li>
+          <li class="act">
+            <button class="run" type="button" data-game="reversi" aria-label="リバーシを作る">
+              <span class="cp">game<span class="op">.</span><span class="fn">build</span><span class="op">(</span><span class="st">"reversi"</span><span class="op">)</span></span>
+              <span class="cmt"><span class="cm"># </span><span class="note">リバーシ ・ 戦略CPUと対戦</span><span class="meta">   16問 ・ 時間無制限<span id="best-reversi"></span></span></span>
+              <span class="go">▸ run <kbd>⏎</kbd></span>
+            </button>
+          </li>
+          <li class="act">
+            <button class="run" type="button" data-game="random" aria-label="ランダムにゲームを作る">
+              <span class="cp">game<span class="op">.</span><span class="fn">build</span><span class="op">(</span>random<span class="op">.</span><span class="fn">choice</span><span class="op">(</span>GAMES<span class="op">))</span></span>
+              <span class="cmt"><span class="cm"># </span><span class="note">ランダム ・ どれかが作られるお楽しみコース</span><span class="meta">   12問 ・ 時間無制限</span></span>
+              <span class="go">▸ run <kbd>⏎</kbd></span>
+            </button>
+          </li>
+
+          <li><span class="tx">&#8203;</span></li>
+          <li><span class="tx">&#8203;</span></li>
+          <li><span class="tx"><span class="cm"># ── </span><span class="note">テストモード</span><span class="cm"> ・ 60秒で「意味」にあうコードを打つ ───</span></span></li>
+          <li class="act">
+            <button class="run" type="button" data-game="test-basic" aria-label="基本テスト">
+              <span class="cp">game<span class="op">.</span><span class="fn">test</span><span class="op">(</span><span class="st">"basic"</span><span class="op">)</span></span>
+              <span class="cmt"><span class="cm"># </span><span class="note">基本テスト ・ 例:「もし〜なら」→ if</span><span class="meta">   60s ・ ランダム出題<span id="best-test-basic"></span></span></span>
+              <span class="go">▸ run <kbd>⏎</kbd></span>
+            </button>
+          </li>
+          <li class="act">
+            <button class="run" type="button" data-game="test-hard" aria-label="ハードテスト">
+              <span class="cp">game<span class="op">.</span><span class="fn">test</span><span class="op">(</span><span class="st">"hard"</span><span class="op">)</span></span>
+              <span class="cmt"><span class="cm"># </span><span class="note">HARDテスト ・ 難単語も出る (lambda・yield など)</span><span class="meta">   60s ・ ランダム出題<span id="best-test-hard"></span></span></span>
+              <span class="go">▸ run <kbd>⏎</kbd></span>
+            </button>
+          </li>
+          <li class="act">
+            <button class="run" type="button" data-game="test-basic-blind" aria-label="意味だけ基本テスト">
+              <span class="cp">game<span class="op">.</span><span class="fn">test</span><span class="op">(</span><span class="st">"basic-blind"</span><span class="op">)</span></span>
+              <span class="cmt"><span class="cm"># </span><span class="note">意味だけ(基本) ・ 答え非表示</span><span class="meta">   60s ・ ランダム出題<span id="best-test-basic-blind"></span></span></span>
+              <span class="go">▸ run <kbd>⏎</kbd></span>
+            </button>
+          </li>
+          <li class="act">
+            <button class="run" type="button" data-game="test-hard-blind" aria-label="意味だけハードテスト">
+              <span class="cp">game<span class="op">.</span><span class="fn">test</span><span class="op">(</span><span class="st">"hard-blind"</span><span class="op">)</span></span>
+              <span class="cmt"><span class="cm"># </span><span class="note">意味だけ(HARD) ・ 答え非表示・難単語</span><span class="meta">   60s ・ ランダム出題<span id="best-test-hard-blind"></span></span></span>
+              <span class="go">▸ run <kbd>⏎</kbd></span>
+            </button>
+          </li>
+
+          <li><span class="tx"><span class="cm"># ── </span><span class="note">設定</span><span class="cm">（行をクリックで ON / OFF ・ 上の ⚙ config ボタンでも変更OK）──</span></span></li>
+          <li><span class="tx">CONFIG <span class="op">= {</span></span></li>
+          <li class="act">
+            <button class="flag cfgline" type="button" role="switch" aria-checked="false" data-cfg="timelimit" aria-label="制限時間を設ける">
+              <span class="cp"><span class="box">[ ]</span> <span class="st">"time_limit"</span><span class="op">:</span> <span class="val kw">False</span><span class="op">,</span></span>
+              <span class="cmt"><span class="cm"># </span><span class="note">制限時間を設ける（OFF = 時間無制限でじっくり打てる）</span></span>
+              <span class="go"><span class="state">OFF</span></span>
+            </button>
+          </li>
+          <li class="act">
+            <button class="flag cfgline" type="button" role="switch" aria-checked="false" data-cfg="easy" aria-label="のんびりモード">
+              <span class="cp"><span class="box">[ ]</span> <span class="st">"easy"</span><span class="op">:</span> <span class="val kw">False</span><span class="op">,</span></span>
+              <span class="cmt"><span class="cm"># </span><span class="note">のんびり</span> — 制限時間を 2.5 倍にする（time_limit ON のとき）</span>
+              <span class="go"><span class="state">OFF</span></span>
+            </button>
+          </li>
+          <li class="act">
+            <button class="flag cfgline" type="button" role="switch" aria-checked="false" data-cfg="nomiss" aria-label="ノーミスモード">
+              <span class="cp"><span class="box">[ ]</span> <span class="st">"no_miss"</span><span class="op">:</span> <span class="val kw">False</span><span class="op">,</span></span>
+              <span class="cmt"><span class="cm"># </span><span class="note">ノーミス</span> — 1 ミスで即終了する（上級者向け）</span>
+              <span class="go"><span class="state">OFF</span></span>
+            </button>
+          </li>
+          <li><span class="tx"><span class="op">}</span></span></li>
+
+          <li><span class="tx"><span class="cm">"""</span></span></li>
+          <li><span class="tx"><span class="note">あそびかた</span></span></li>
+          <li><span class="tx"><span class="note">  - ゲームをえらぶ → Python 風のコードをどんどん打っていくと、ゲームが完成していく</span></span></li>
+          <li><span class="tx"><span class="note">  - 打つ行の上に「そのコードが何をしているのか」の解説が出る（そのまま打てばOK）</span></span></li>
+          <li><span class="tx"><span class="note">  - 表示どおりに入力（大文字と小文字は区別しない） ・ Esc で一時停止</span></span></li>
+          <li><span class="tx"><span class="note">  - 制限時間はデフォルトで無し。つけたくなったら ⚙ config で ON にできる</span></span></li>
+          <li><span class="tx"><span class="note">  - 全問打ち終わったらランク判定 → そのあと作ったゲームを実際に遊べる!</span></span></li>
+          <li><span class="tx"><span class="note">  - 物理キーボードで遊んでください</span></span></li>
+          <li><span class="tx"><span class="note">  - 注意: コードの意味は解説どおりだけど、実際の Python に書いても同じように動くとは限らないよ</span></span></li>
+          <li><span class="tx"><span class="cm">"""</span></span></li>
+        </ol>
+      </section>
+
+      <!-- ===================== READY (space to start) ===================== -->
+      <section class="screen hidden" id="screen-ready">
+        <ol class="code">
+          <li><span class="tx"><span class="cm"># build/</span><span class="note" id="rd-file">color_cards.py</span><span class="cm"> — ビルド完了 ・ 実行準備 OK</span></span></li>
+          <li><span class="tx">&#8203;</span></li>
+          <li><span class="tx"><span class="op">$</span> python3 build/<b id="rd-file2">color_cards.py</b></span></li>
+        </ol>
+        <div class="rd-box">
+          <div class="rd-title" id="rd-title">◆ カラーカードバトル</div>
+          <div class="rd-sub" id="rd-desc">…</div>
+          <div class="rd-count" id="rd-count">READY?</div>
+          <div class="rd-keys"><kbd>Space</kbd> でスタート(3秒カウントダウン) ・ <kbd>Esc</kbd> でもどる</div>
+          <div class="gbtn-row" style="justify-content:center">
+            <button class="gbtn primary" id="rd-start" type="button">▶ スタート(スペース)</button>
+            <button class="gbtn" id="rd-back" type="button">もどる(Esc)</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===================== GAME ===================== -->
+      <section class="screen hidden" id="screen-game">
+        <ol class="code" id="code-game">
+          <li><span class="tx"><span class="cm"># build/</span><span class="note" id="g-file">color_cards.py</span><span class="cm"> — </span><span class="note" id="g-desc">カラーカードバトル を作る</span></span></li>
+          <li><span class="tx"><span class="kw">from</span> game_builder <span class="kw">import</span> <span class="fn">Blueprint</span></span></li>
+          <li><span class="tx">&#8203;</span></li>
+          <li><span class="tx">blueprint <span class="op">=</span> <span class="fn">Blueprint</span><span class="op">(</span>game<span class="op">=</span><span class="st" id="g-game-str">"color"</span><span class="op">,</span> config<span class="op">=</span><span class="op" id="g-cfg-str">{}</span><span class="op">)</span></span></li>
+          <li><span class="tx">&#8203;</span></li>
+          <li><span class="tx">time_left <span class="op">=</span> <span class="nu num" id="time-num">∞</span><span class="cbar hidden" id="time-cbar"><i id="time-bar"></i></span><span class="cm" id="time-note"> 時間無制限</span></span></li>
+          <li><span class="tx">progress  <span class="op">=</span> <span class="nu" id="prog-num">00 / 12</span><span class="cbar y" id="prog-cbar"><i id="prog-bar"></i></span><span class="cm"> <span id="prog-pct">0%</span></span></span></li>
+          <li><span class="tx">keys <span class="op">=</span> <span class="nu" id="st-keys">0</span>   miss <span class="op">=</span> <span class="nu" id="st-miss">0</span>   acc <span class="op">=</span> <span class="nu" id="st-acc">100%</span>   speed <span class="op">=</span> <span class="nu" id="st-speed">--</span><span class="cm"> k/s</span></span></li>
+          <li><span class="tx">&#8203;</span></li>
+          <li id="li-qlabel"><span class="tx" id="q-label"><span class="cm">#</span> Q01 / 12</span></li>
+          <li class="jp-line"><span class="tx" id="ja-text"></span></li>
+          <li class="prompt-line" id="prompt-line">
+            <span class="tx" id="prompt-tx"></span>
+            <span class="miss-pop" id="miss-pop">✕ miss</span>
+          </li>
+          <li><span class="tx">&#8203;</span></li>
+          <li><span class="tx"><span class="op">$</span> python3 build.py</span></li>
+          <li class="log-line"><span class="tx" id="log-1">&#8203;</span></li>
+          <li class="log-line"><span class="tx" id="log-2">&#8203;</span></li>
+          <li class="log-line"><span class="tx" id="log-3">&#8203;</span></li>
+        </ol>
+      </section>
+
+      <!-- ===================== RESULT ===================== -->
+      <section class="screen hidden" id="screen-result">
+        <div class="result-wrap">
+          <ol class="code" id="code-result">
+            <li style="--k:0"><span class="tx"><span class="op">$</span> python3 build.py <span class="cm">--report</span></span></li>
+            <li style="--k:1"><span class="tx">&#8203;</span></li>
+            <li style="--k:2"><span class="tx">game      <span class="op">=</span> <span class="st" id="r-game">"color"</span><span class="cm">          # </span><span class="note" id="r-game-note">カラーカードバトル</span></span></li>
+            <li style="--k:3"><span class="tx">built     <span class="op">=</span> <span class="st" id="r-file">"build/color_cards.py"</span><span class="cm">   # </span><span class="note">ビルド完了</span></span></li>
+            <li style="--k:4"><span class="tx">cleared   <span class="op">=</span> <span class="nu" id="r-cleared">12 / 12</span><span class="cm">          # </span><span class="nu" id="r-pct">100%</span></span></li>
+            <li style="--k:5"><span class="tx">time      <span class="op">=</span> <span class="nu" id="r-time">0.0s</span><span class="cm">            # </span><span class="dim" id="r-limit">制限なし</span></span></li>
+            <li style="--k:6"><span class="tx">keys      <span class="op">=</span> <span class="nu" id="r-keys">0</span><span class="cm">              # </span><span class="dim" id="r-keys-note">ok 0 ・ miss 0</span></span></li>
+            <li style="--k:6.5"><span class="tx">skips     <span class="op">=</span> <span class="nu" id="r-skip">0</span><span class="cm">              # </span><span class="dim">Tab で飛ばした回数</span></span></li>
+            <li style="--k:7"><span class="tx">accuracy  <span class="op">=</span> <span class="nu" id="r-acc">100%</span></span></li>
+            <li style="--k:8"><span class="tx">speed     <span class="op">=</span> <span class="nu" id="r-speed">0.00</span><span class="cm"> k/s</span></span></li>
+            <li style="--k:9"><span class="tx">exit_code <span class="op">=</span> <span class="nu" id="r-exit">0</span><span class="cm">              # </span><span class="note" id="r-exit-note">ビルド成功</span></span></li>
+            <li style="--k:10"><span class="tx">&#8203;</span></li>
+            <li style="--k:11"><span class="tx">rank      <span class="op">=</span> <span class="st" id="r-rank">"C"</span><span class="cm">  # </span><span class="note" id="r-rank-note">…</span></span></li>
+            <li style="--k:12"><span class="tx">&#8203;</span></li>
+            <li style="--k:13"><span class="tx"><span class="cm"># </span><span class="note" id="r-comment">…</span></span></li>
+            <li style="--k:14"><span class="tx">&#8203;</span></li>
+            <li class="act" style="--k:15">
+              <button class="run rbtn" id="btn-tweet" type="button">
+                <span class="cp"><span class="fn">post_to_x</span><span class="op">()</span></span>
+                <span class="cmt"><span class="cm"># </span><span class="note">結果を X にポストする!(入力画面が出るよ)</span></span>
+                <span class="go">🅧 share</span>
+              </button>
+            </li>
+            <li class="act" style="--k:15.5">
+              <button class="run rbtn" id="btn-play" type="button">
+                <span class="cp"><span class="fn">play_built_game</span><span class="op">()</span></span>
+                <span class="cmt"><span class="cm"># </span><span class="note">作ったゲームで遊ぶ!</span></span>
+                <span class="go"><kbd>⏎</kbd> Enter</span>
+              </button>
+            </li>
+            <li class="act" style="--k:16">
+              <button class="run rbtn" id="btn-retry" type="button">
+                <span class="cp">run_again<span class="op">()</span></span>
+                <span class="cmt"><span class="cm"># </span><span class="note">もう一度おなじゲームで</span></span>
+                <span class="go">↻</span>
+              </button>
+            </li>
+            <li class="act" style="--k:17">
+              <button class="run rbtn" id="btn-back" type="button">
+                <span class="cp">select_game<span class="op">()</span></span>
+                <span class="cmt"><span class="cm"># </span><span class="note">ゲームをえらびなおす</span></span>
+                <span class="go"><kbd>Esc</kbd></span>
+              </button>
+            </li>
+          </ol>
+          <aside class="grade">
+            <div class="g-label">RANK</div>
+            <div class="g-rank g-C" id="g-rank">C</div>
+            <div class="g-msg" id="g-msg">まあまあ</div>
+          </aside>
+        </div>
+      </section>
+
+      <!-- ===================== PLAY (built game) ===================== -->
+      <section class="screen hidden" id="screen-play">
+        <ol class="code" id="code-play">
+          <li><span class="tx"><span class="cm"># </span><span class="note">タイピングで書いたコードが、こうなりました — そのまま遊べます!</span></span></li>
+          <li><span class="tx"><span class="op">$</span> python3 build/<b id="play-file">color_cards.py</b></span></li>
+        </ol>
+        <div class="play-panel" id="play-panel"></div>
+        <ol class="code">
+          <li class="act">
+            <button class="run rbtn" id="btn-play-back" type="button">
+              <span class="cp">select_game<span class="op">()</span></span>
+              <span class="cmt"><span class="cm"># </span><span class="note">ゲームをえらびなおす</span></span>
+              <span class="go"><kbd>Esc</kbd></span>
+            </button>
+          </li>
+        </ol>
+      </section>
+
+    </main>
+    <aside class="minimap" id="minimap" aria-hidden="true"></aside>
+  </div>
+
+  <!-- ===================== PAUSE ===================== -->
+  <div id="pause-overlay" class="hidden">
+    <div class="paused-box">
+      <div class="p-line"># 一時停止中…<span class="caret"></span></div>
+      <div class="p-line">Esc でタイピングにもどる</div>
+      <div class="p-hint">タイマーは止まっています ・ ⚙ config で設定変更もできるよ</div>
+      <button class="resume" id="btn-resume" type="button"><span class="op">continue()</span> <kbd>Esc</kbd></button>
+      <button class="resume" id="btn-quit" type="button"><span class="op">quit()</span> あきらめて結果をみる</button>
+    </div>
+  </div>
+
+  <!-- ===================== CONFIG (settings) ===================== -->
+  <div id="cfg-overlay" class="hidden">
+    <div class="paused-box">
+      <div class="p-line"># 設定 — いつでも変更できるよ</div>
+      <button class="resume cfgline" type="button" role="switch" aria-checked="false" data-cfg="timelimit"><span class="st">"time_limit"</span>: <span class="val op">False</span> — 制限時間を設ける（OFF は時間無制限）</button>
+      <button class="resume cfgline" type="button" role="switch" aria-checked="false" data-cfg="easy"><span class="st">"easy"</span>: <span class="val op">False</span> — のんびり（制限時間が 2.5 倍・time_limit ON のとき）</button>
+      <button class="resume cfgline" type="button" role="switch" aria-checked="false" data-cfg="nomiss"><span class="st">"no_miss"</span>: <span class="val op">False</span> — ノーミス（1 ミスで即終了）</button>
+      <button class="resume" id="cfg-close" type="button"><span class="op">close()</span> 閉じる <kbd>Esc</kbd></button>
+    </div>
+  </div>
+
+  <!-- ===================== STATUS BAR ===================== -->
+  <footer class="statusbar">
+    <span class="seg pill" id="sb-mode">mode: —</span>
+    <span class="seg hide-sm" id="sb-lncol">Ln 1, Col 1</span>
+    <span class="seg hide-sm" id="sb-keys">keys 0 ・ miss 0</span>
+    <span class="right">
+      <span class="seg" id="sb-langs">python 3.12</span>
+      <span class="seg st-ready" id="sb-state"><span class="live-dot"></span><span id="sb-state-txt">ready</span></span>
+    </span>
+  </footer>
+</div>
+
+<script>
+'use strict';
+/* ================================================================
+   GAME-BUILDER — タイピングでゲームを作って、そのまま遊ぶ
+   ================================================================ */
+
+const GAMES = {
+  color: {
+    label: "カラーカードバトル",
+    file: "color_cards.py",
+    desc: "カラーカードバトル ・ CPUと対戦",
+    playTitle: "◆ カラーカードバトル — CPU対戦",
+    playSub: "色か数字が同じカードをクリックで出す（出せるカードは光る）。山札クリックで 1 枚引いて、出せなければ「パス」。スキップ ・ +2 ・ ワイルドあり!",
+    qs: [
+      { c: `import random`, brief: `ライブラリ読み込み`,
+        ja: `random モジュールは、シャッフルなど「ランダムな動き」を作る Python の標準ライブラリです。` },
+      { c: `COLORS = ["red", "blue", "green", "yellow"]`, brief: `4色を定義`,
+        ja: `カードの色はあか・あお・みどり・きいろの 4 色。名前をリストにまとめます。` },
+      { c: `deck = [c + str(n) for c in COLORS for n in range(0, 10)]`, brief: `番号カードを作る`,
+        ja: `リスト内包表記で 4色 × 数字 0〜9 = 40枚を一気に作ります。str(n) は数字を文字列にする関数。` },
+      { c: `random.shuffle(deck)`, brief: `山札を切る`,
+        ja: `shuffle() はリストの中身をランダムに並び替える命令。切った山札からゲーム開始です。` },
+      { c: `player = deck[:7]`, brief: `自分に7枚配る`,
+        ja: `スライス deck[:7] は「先頭から 7 枚」。これがあなたの手札になります。` },
+      { c: `cpu = deck[7:14]`, brief: `CPUに7枚配る`,
+        ja: `続く 7 枚が相手 (CPU) の手札。スライス [7:14] で取り出します。` },
+      { c: `pile = [deck.pop()]`, brief: `捨て札をめくる`,
+        ja: `pop() はリストのうしろの要素を取り出す操作。山札の一番上のカードが場にめくられます。` },
+      { c: `def can_play(card, top):`, brief: `出せるか判定する関数`,
+        ja: `def で「このカードを出せるか?」を判定する関数を作ります。色か数字が同じなら出せます。` },
+      { c: `    return card[0] == top[0] or card[-1] == top[-1]`, brief: `色か数字が同じ`,
+        ja: `card[0] は色、card[-1] は数字。どちらかが同じなら True（出せる）を返します。` },
+      { c: `turn = "player"`, brief: `先手はプレイヤー`,
+        ja: `turn 変数で「だいのばん」を管理。ゲームはプレイヤーから始まります。` },
+      { c: `while len(player) > 0:`, brief: `手札がなくなるまで`,
+        ja: `while は「〜のあいだ繰り返す」。手札が 0 枚になるまでカードを出し合います。` },
+      { c: `print("UNO!")`, brief: `完成!`,
+        ja: `残り 1 枚の合図「UNO!」。これでゲームの完成 — このあと実際に遊べます!` },
+    ],
+  },
+
+  blackjack: {
+    label: "NEON 21",
+    file: "blackjack.py",
+    desc: "NEON 21 ・ ディーラー対戦",
+    playTitle: "◇ NEON 21 — ディーラー対戦",
+    playSub: "21 を超えなければ何枚でも引ける (HIT)。止まったらディーラーが 17 以上になるまで引いて勝負 (STAND)。J・Q・K は 10、A は 1 または 11。",
+    qs: [
+      { c: `import random`, brief: `ライブラリ読み込み`,
+        ja: `トランプを切るときに使う random モジュールを読み込みます。` },
+      { c: `suits = ["S", "H", "D", "C"]`, brief: `マークを定義`,
+        ja: `スペード・ハート・ダイヤ・クラブ、4 つのマークの頭文字です。` },
+      { c: `ranks = "A 2 3 4 5 6 7 8 9 10 J Q K".split()`, brief: `ランクを定義`,
+        ja: `split() は文字列を区切ってリストにする命令。13 種類のランクを一気に作ります。` },
+      { c: `deck = [s + r for s in suits for r in ranks]`, brief: `52枚の山札`,
+        ja: `マーク 4 × ランク 13 = 52 枚。リスト内包表記でトランプ 1 組が完成します。` },
+      { c: `random.shuffle(deck)`, brief: `シャッフル`,
+        ja: `52 枚をランダムに切り混ぜます。カジノのディーラーさながらのカット。` },
+      { c: `player = [deck.pop(), deck.pop()]`, brief: `プレイヤーに2枚`,
+        ja: `pop() で山札の上から 2 枚。プレイヤーの最初の手札です。` },
+      { c: `dealer = [deck.pop(), deck.pop()]`, brief: `ディーラーに2枚`,
+        ja: `ディーラーにも 2 枚。このうち 1 枚は伏せたまま進行します。` },
+      { c: `def total(hand):`, brief: `合計を計算する関数`,
+        ja: `手札の点数を計算する関数。J・Q・K は 10、A は 1 または 11 として数えます。` },
+      { c: `    return sum(card_value(c) for c in hand)`, brief: `点数を足し合わせる`,
+        ja: `sum() は合計を出す関数。各カードの点数を足したものが手札の強さです。` },
+      { c: `bust = total(player) > 21`, brief: `バースト判定`,
+        ja: `合計が 21 を超えると「バースト」で即負け。引くか止まるかの見極めが大事です。` },
+      { c: `while total(dealer) < 17:`, brief: `ディーラーのルール`,
+        ja: `ディーラーは合計 17 以上になるまで引き続ける、という公式ルールです。` },
+      { c: `print("Black Jack!")`, brief: `完成!`,
+        ja: `最初の 2 枚で 21 ぴったりは最高の勝ち「Black Jack!」— このあと実際に遊べます!` },
+    ],
+  },
+
+  rpg: {
+    label: "RPGバトル (HARD)",
+    file: "rpg_hard.py",
+    desc: "RPGバトル (HARD) ・ 強化されたスライムキングに挑む",
+    playTitle: "⚔ RPGバトル (HARD) — スライムキングを倒せ",
+    playSub: "たたかうだけじゃ勝てない! 攻撃を受けると敵は体を「硬化」させ物理攻撃を半減 — 粉砕できるのはファイアだけ。ピンチになると薬で回復し、MPも吸ってくる。MP は毎ターン 2 回復 — 使いどころが勝敗のカギ!",
+    qs: [
+      { c: `class Hero:`, brief: `勇者の設計図(HARD仕様)`,
+        ja: `class は「設計図」。HARD モードの勇者は、硬化した敵への対策も持っています。` },
+      { c: `def __init__(self):`, brief: `初期化メソッド`,
+        ja: `__init__ は勇者が登場した瞬間に呼ばれる「初期設定」のメソッドです。` },
+      { c: `self.hp, self.max_hp = 120, 120`, brief: `HPをまとめて設定`,
+        ja: `カンマで区切ると 2 つ同時に代入できる。今の HP と最大 HP を 120 ずつにします。` },
+      { c: `self.mp, self.max_mp = 40, 40`, brief: `MPもまとめて設定`,
+        ja: `MP は魔法を使うためのポイント。ファイア 1 回で 8 消費し、毎ターン少し回復します。` },
+      { c: `def attack(self, enemy):`, brief: `たたかうわざ`,
+        ja: `def は関数 (わざ) の定義。引数 enemy が攻撃の相手になります。` },
+      { c: `damage = random.randint(8, 15)`, brief: `ダメージ計算`,
+        ja: `8〜15 のランダムなダメージ。いったん damage 変数に入れてから与えます。` },
+      { c: `if enemy.hardened: damage //= 2`, brief: `硬化対策`,
+        ja: `敵が体を「硬化」させていると物理攻撃は半減。//= は割った結果を代入する書き方です。` },
+      { c: `def fire(self, enemy):`, brief: `魔法ファイア`,
+        ja: `MP を消費して大ダメージを狙うわざ。硬化を粉砕できるのはファイアだけです。` },
+      { c: `self.mp -= 8`, brief: `MPを8消費`,
+        ja: `ファイアのコスト。MP が足りないとなえることができません。` },
+      { c: `enemy.hardened = False`, brief: `硬化を粉砕`,
+        ja: `ファイアが当たると硬化は解除。通常攻撃が再び通るようになります。` },
+      { c: `def heal(self):`, brief: `かいふくのわざ`,
+        ja: `自分の HP を回復するわざ。HARD では回復のタイミングが勝敗を分けます。` },
+      { c: `self.hp = min(self.max_hp, self.hp + 25)`, brief: `回復量を制限`,
+        ja: `min() は小さいほうをえらぶ関数。最大 HP をこえて回復しないようにします。` },
+      { c: `def decide(self, hero):`, brief: `敵AIの設計図`,
+        ja: `スライムキングの行動を決めるメソッド。状況によって手を変えて攻めてきます。` },
+      { c: `if self.hp < 52 and self.potions > 0:`, brief: `ピンチで回復`,
+        ja: `HP が 52 以下で薬があれば使う、という判断。敵も本気です。` },
+      { c: `return self.charge_and_strike(hero)`, brief: `力をためた強攻撃`,
+        ja: `ためた力を一気に解放する強攻撃。受ける前に倒すか、かいふくで耐えよう。` },
+      { c: `print("HARD mode start!")`, brief: `完成!`,
+        ja: `HARD モードの完成! 問題数は最多・コードも長め — 気合を入れて。このあと遊べます!` },
+    ],
+  },
+  memory: {
+    label: "しんけいすいじゃく",
+    file: "memory.py",
+    desc: "しんけいすいじゃく ・ ペア合わせ",
+    playTitle: "▚ しんけいすいじゃく — ペアを合わせろ",
+    playSub: "16枚のカードから同じ文字のペアを探す。2枚クリックしてめくり、そろったペアは表のまま。全8ペアをそろえてクリア! 手数が少ないほどスマート!",
+    qs: [
+      { c: `import random`, brief: `ライブラリ読み込み`,
+        ja: `カードをシャッフルするときに使う random モジュールを読み込みます。` },
+      { c: `symbols = ["A", "B", "C", "D"]`, brief: `絵柄を定義(前半)`,
+        ja: `ペアにする絵柄(文字)。まず前半 4 種類をリストに入れます。` },
+      { c: `symbols += ["E", "F", "G", "H"]`, brief: `絵柄を定義(後半)`,
+        ja: `+= でリストに追加。これで 8 種類の絵柄になりました。` },
+      { c: `cards = symbols * 2`, brief: `2組ずつ用意`,
+        ja: `リスト * 2 は中身を 2 回くり返す意味。16 枚 (8種×2枚) になります。` },
+      { c: `random.shuffle(cards)`, brief: `シャッフル`,
+        ja: `16 枚をランダムに並び替え。毎回ちがう並びで遊べます。` },
+      { c: `open = [False] * 16`, brief: `全枚裏向き`,
+        ja: `[False] * 16 は False が 16 個並んだリスト。全枚が裏向きの状態です。` },
+      { c: `first = int(input())`, brief: `1枚めを選ぶ`,
+        ja: `input() で何番のカードをめくるか受け取り、int() で数値にします。` },
+      { c: `if cards[a] == cards[b]:`, brief: `2枚が同じか判定`,
+        ja: `めくった 2 枚の絵柄が同じかどうかを if で判定します。` },
+      { c: `open[a] = open[b] = True`, brief: `そろったら表のまま`,
+        ja: `2 つの変数に同時に True を代入。ペアが成立して表向きのままになります。` },
+      { c: `moves += 1`, brief: `手数をかぞえる`,
+        ja: `めくった回数を記録。手数が少ないほどカッコいいプレイです。` },
+      { c: `if all(open):`, brief: `クリア判定`,
+        ja: `all() は全部 True か調べる関数。全枚表になったらクリアです。` },
+      { c: `print("moves:", moves)`, brief: `結果を表示`,
+        ja: `かかった手数を表示して完成! — このあと実際に遊べます!` },
+    ],
+  },
+
+  reversi: {
+    label: "リバーシ",
+    file: "reversi.py",
+    desc: "リバーシ ・ 戦略CPUと対戦",
+    playTitle: "◉ リバーシ — CPU対戦",
+    playSub: "相手の石を 1 つ以上はさむと、はさまれた石がぜんぶひっくり返る。置ける場所は光る。両者とも置けなくなったら石の多い方の勝ち。角は最強の拠点!",
+    qs: [
+      { c: `SIZE = 8`, brief: `盤面の大きさ`,
+        ja: `リバーシの盤面は縦横 8 マス。SIZE という名前で覚えておきます。` },
+      { c: `board = [["."] * SIZE for _ in range(SIZE)]`, brief: `盤面を作る`,
+        ja: `「.」は空きマスのしるし。8行×8列の二次元リストで盤面を表します。` },
+      { c: `board[3][3] = board[4][4] = "O"`, brief: `白を初期配置`,
+        ja: `中央の斜め 2 か所に白の石を置きます。["行"]["列"] の順で指定します。` },
+      { c: `board[3][4] = board[4][3] = "X"`, brief: `黒を初期配置`,
+        ja: `もう斜め 2 か所には黒。あなたが黒 (X)、CPU が白 (O) です。` },
+      { c: `DIRS = [(-1,-1), (-1,0), (-1,1), (0,-1), (0,1), (1,-1), (1,0), (1,1)]`, brief: `8方向を定義`,
+        ja: `左右上下と斜め、石をひっくり返すために調べる 8 方向のベクトルです。` },
+      { c: `def in_board(x, y):`, brief: `盤面内か判定する関数`,
+        ja: `座標 (x, y) が盤面の中に収まっているか調べる関数を作ります。` },
+      { c: `    return 0 <= x < SIZE and 0 <= y < SIZE`, brief: `範囲チェック`,
+        ja: `0 以上 SIZE 未満なら盤面内。and で両方の条件を満たすか見ます。` },
+      { c: `def flips(x, y, p):`, brief: `返せる石を集める関数`,
+        ja: `そこに置いたら何個ひっくり返せるかを数える、リバーシの中心部分です。` },
+      { c: `    for dx, dy in DIRS:`, brief: `全方向を調べる`,
+        ja: `8 方向それぞれについて「相手の石をはさんで自分の石に行き着くか」を見ます。` },
+      { c: `        while in_board(nx, ny) and board[ny][nx] == opp:`, brief: `はさむまで進む`,
+        ja: `while で相手の石が続くあいだ同じ方向へ進みます。これが「はさむ」動作。` },
+      { c: `def best_move(p):`, brief: `CPUの手を決める関数`,
+        ja: `CPU が「どこに置くのが一番いいか」を決める戦略部分を作ります。` },
+      { c: `    corner = 100`, brief: `角は高得点`,
+        ja: `角は返されにくい最強のマス。CPU は角を最優先で狙ってきます。` },
+      { c: `score = weights[y][x] + len(flipped) * 2`, brief: `手の得点計算`,
+        ja: `マスの価値+返せる石の数で得点をつけ、一番いい手をえらびます。` },
+      { c: `if not moves(p) and not moves(o):`, brief: `終局判定`,
+        ja: `両者とも置ける場所がなくなったらゲーム終了。石の数を数えて勝敗です。` },
+      { c: `black = sum(r.count("X") for r in board)`, brief: `石をかぞえる`,
+        ja: `sum() と count() で盤面にある黒い石の総数を一気に数えます。` },
+      { c: `print("Reversi start!")`, brief: `完成!`,
+        ja: `リバーシの完成! 問題数は 16 問と最多 — 気合を入れて。このあと遊べます!` },
+    ],
+  },
+};
+
+// 制限時間: デフォルトで無し（config の "time_limit" で ON にすると 220 秒になる）
+const TESTS = {
+  basic: {
+    label: "タイピングテスト(基本)",
+    file: "test_basic.py",
+    desc: "タイピングテスト(基本) ・ 意味→コード 60秒",
+    playTitle: "🧪 タイピングテスト(基本) — 意味 → コード",
+    playSub: "60秒間フルで、ランダムに出題される「意味」にあうコードを打つテスト。クリアはなく、60秒後に結果が出る。Tab でスキップできる(回数は結果に記録)。",
+    qs: [
+      { c: `if`, ja: `もし〜なら(条件分岐)` },
+      { c: `else`, ja: `それ以外は` },
+      { c: `for`, ja: `〜のあいだ繰り返す` },
+      { c: `while`, ja: `〜のあいだずっと繰り返す` },
+      { c: `def`, ja: `関数(わざ)を定義する` },
+      { c: `return`, ja: `値を返す` },
+      { c: `import`, ja: `ライブラリを読み込む` },
+      { c: `print`, ja: `画面に表示する` },
+      { c: `True`, ja: `真(はい)` },
+      { c: `False`, ja: `偽(いいえ)` },
+      { c: `and`, ja: `かつ(両方OK)` },
+      { c: `or`, ja: `または(どちらかOK)` },
+      { c: `not`, ja: `〜でない(反対)` },
+      { c: `in`, ja: `〜の中にある` },
+      { c: `int`, ja: `整数に変換する` },
+      { c: `str`, ja: `文字列に変換する` },
+      { c: `len`, ja: `長さ(個数)を数える` },
+      { c: `range`, ja: `連番を作る` },
+      { c: `break`, ja: `ループを抜ける` },
+      { c: `continue`, ja: `次の周へスキップ` },
+    ],
+  },
+  hard: {
+    label: "タイピングテスト(HARD)",
+    file: "test_hard.py",
+    desc: "タイピングテスト(HARD) ・ 難単語も出る 60秒",
+    playTitle: "🧪 タイピングテスト(HARD) — 意味 → コード",
+    playSub: "基本語に加えて lambda ・ yield などの難単語もランダム出題。60秒間フルで使い、60秒後に結果。Tab でスキップできる(回数は結果に記録)。",
+    qs: [
+      { c: `elif`, ja: `それ以外でもし〜なら` },
+      { c: `lambda`, ja: `その場で作る小さな関数` },
+      { c: `class`, ja: `設計図(クラス)を定義する` },
+      { c: `self`, ja: `自分自身(インスタンス)` },
+      { c: `try`, ja: `エラーかもしれない処理をやってみる` },
+      { c: `except`, ja: `エラーをつかまえる` },
+      { c: `finally`, ja: `成功でも失敗でも最後にやる` },
+      { c: `with`, ja: `使い終わったら自動で閉じる` },
+      { c: `yield`, ja: `値を1個渡して一時停止する` },
+      { c: `global`, ja: `おおもとの変数を扱う宣言` },
+      { c: `raise`, ja: `エラーをわざと起こす` },
+      { c: `pass`, ja: `何もしない(場所だけ確保)` },
+      { c: `del`, ja: `変数や要素を削除する` },
+      { c: `assert`, ja: `確認して駄目なら止める` },
+      { c: `dict`, ja: `辞書(キーと値)を作る` },
+      { c: `set`, ja: `重複のない集合を作る` },
+      { c: `sorted`, ja: `並び替えた新しいリストを作る` },
+      { c: `map`, ja: `全要素に関数を適用する` },
+      { c: `filter`, ja: `条件に合うものだけ残す` },
+      { c: `enumerate`, ja: `番号つきで取り出す` },
+      { c: `zip`, ja: `複数のリストをまとめる` },
+      { c: `any`, ja: `どれか1つでも真なら真` },
+      { c: `all`, ja: `ぜんぶ真なら真` },
+      { c: `isinstance`, ja: `その型かどうか調べる` },
+      { c: `None`, ja: `何もないことを表す値` },
+      { c: `round`, ja: `四捨五入する` },
+    ],
+  },
+};
+
+// 「答えが見えない」意味だけテスト(基本/HARD の目隠し版)
+["basic","hard"].forEach(k=>{
+  const b = TESTS[k];
+  TESTS[k + "-blind"] = {
+    label: b.label.replace("タイピングテスト", "意味だけテスト"),
+    file: b.file.replace(".py", "_blind.py"),
+    desc: b.desc.replace("意味→コード", "意味だけ→コード"),
+    playTitle: b.playTitle.replace("タイピングテスト", "意味だけテスト").replace("意味 → コード", "意味だけ → コード"),
+    playSub: "答え(コード)は見えない! 上の「意味」を読んで、思い出したコードを打つテスト。60秒間ランダム出題 ・ Tab でスキップ(回数は結果に記録) ・ 60秒後に結果。",
+    blind: true,
+    qs: b.qs,
+  };
+});
+
+const BASE_TIME = 220;
+
+/* ================================================================
+   タイピングエンジン本体
+   ================================================================ */
+const $ = s => document.querySelector(s);
+const $$ = s => [...document.querySelectorAll(s)];
+const esc = t => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const pad2 = n => String(n).padStart(2, "0");
+function shuffle(a){for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;}
+function rnd(a,b){return Math.floor(Math.random()*(b-a+1))+a;}
+
+/* ---- 効果音 (WebAudio) ---- */
+const SFX = {
+  ctx:null, on:true,
+  ensure(){ if(!this.ctx){ try{ this.ctx = new (window.AudioContext||window.webkitAudioContext)(); }catch(e){} } return this.ctx; },
+  beep(f,d,type,v){
+    if(!this.on) return; const c=this.ensure(); if(!c) return;
+    const o=c.createOscillator(), g=c.createGain();
+    o.type=type||"square"; o.frequency.value=f;
+    o.connect(g); g.connect(c.destination);
+    const t=c.currentTime;
+    g.gain.setValueAtTime(v||.04, t);
+    g.gain.exponentialRampToValueAtTime(.0001, t+d);
+    o.start(t); o.stop(t+d+.02);
+  },
+  key(){ this.beep(1750,.045,"square",.026); },
+  miss(){ this.beep(150,.18,"sawtooth",.06); },
+  ok(){ this.beep(880,.09,"triangle",.05); setTimeout(()=>this.beep(1320,.12,"triangle",.05),70); },
+  done(){ [523,659,784,1047].forEach((f,i)=>setTimeout(()=>this.beep(f,.16,"triangle",.06),i*120)); },
+  fail(){ [400,300,200].forEach((f,i)=>setTimeout(()=>this.beep(f,.2,"sawtooth",.05),i*150)); },
+};
+
+/* ---- 状態 ---- */
+const G = {
+  scr:"title", key:null, game:null, qs:[], qi:0, pos:0, ch:[],
+  keys:0, ok:0, miss:0,
+  tLimit:Infinity, tLeft:Infinity, elapsed:0,
+  run:false, pause:false, done:false, last:0, raf:0,
+  mode:"build", skip:0, pool:[], pi:0,
+  cfg:{ timelimit:false, easy:false, nomiss:false },   // time_limit はデフォルト OFF（時間無制限）
+};
+
+/* ---- 画面切替 ---- */
+function showScreen(n){
+  ["title","ready","game","result","play"].forEach(s=>{
+    $("#screen-"+s).classList.toggle("hidden", s!==n);
+  });
+  G.scr = n;
+  $("#editor").scrollTop = 0;
+  setStateDot();
+}
+function setStateDot(txt){
+  const el = $("#sb-state");
+  const cls = txt==="run" ? "st-running" : txt==="pause" ? "st-paused" : txt==="done" ? "st-done" : "st-ready";
+  el.className = "seg " + cls;
+  $("#sb-state-txt").textContent = txt || "ready";
+}
+
+/* ---- 設定（CONFIG / ⚙ ボタン両方から触れる） ---- */
+function cfgDictText(){
+  return '{"time_limit": ' + (G.cfg.timelimit?"True":"False")
+    + ', "easy": ' + (G.cfg.easy?"True":"False")
+    + ', "no_miss": ' + (G.cfg.nomiss?"True":"False") + '}';
+}
+function syncCfg(){
+  $$(".cfgline").forEach(b=>{
+    const on = !!G.cfg[b.dataset.cfg];
+    b.classList.toggle("on", on);
+    b.setAttribute("aria-checked", on ? "true" : "false");
+    const box = b.querySelector(".box");
+    if(box) box.textContent = on ? "[x]" : "[ ]";
+    const val = b.querySelector(".val");
+    if(val) val.textContent = on ? "True" : "False";
+    const state = b.querySelector(".state");
+    if(state) state.textContent = on ? "ON" : "OFF";
+  });
+  $("#t-cfg").textContent = cfgDictText();
+  $("#g-cfg-str").textContent = cfgDictText();
+}
+function bestTxt(key){
+  try{
+    const b = JSON.parse(localStorage.getItem("gb_best_" + key) || "null");
+    if(b && b.spd != null) return " ・ 自己ベ:ランク" + b.rank + " ・ " + b.spd.toFixed(2) + "k/s";
+  }catch(e){}
+  return "";
+}
+function refreshBest(){
+  ["color","blackjack","memory","rpg","reversi"].forEach(k=>{
+    const el = $("#best-" + k);
+    if(el) el.textContent = bestTxt(k);
+  });
+  Object.keys(TESTS).forEach(k=>{
+    const el = $("#best-test-" + k);
+    if(!el) return;
+    let t = "";
+    try{
+      const b = JSON.parse(localStorage.getItem("gb_best_test_" + k) || "null");
+      if(b && b.words != null) t = " ・ ベ:" + b.words + "語" + (b.skip ? "/skip" + b.skip : "");
+    }catch(e){}
+    el.textContent = t;
+  });
+}
+function applyCfgToGame(){
+  // 遊び中でも設定変更を即時反映する
+  if(G.scr === "game" && !G.done && G.run){
+    if(G.cfg.timelimit){
+      G.tLimit = BASE_TIME * (G.cfg.easy ? 2.5 : 1);
+      G.elapsed = 0;   // ON にした時点で満タンから計測
+      G.tLeft = G.tLimit;
+    } else {
+      G.tLimit = Infinity;
+      G.tLeft = Infinity;
+    }
+  }
+}
+function toggleCfg(key){
+  G.cfg[key] = !G.cfg[key];
+  if(key === "timelimit" || key === "easy") applyCfgToGame();
+  syncCfg();
+}
+function openCfg(){
+  $("#cfg-overlay").classList.remove("hidden");
+  // ゲーム中に開いたらタイマーも止める（ズル防止ではなく「止まっている間は打てない」挙動）
+  if(G.scr === "game" && !G.done && !G.pause) togglePause();
+  if(document.activeElement && document.activeElement.blur) document.activeElement.blur();
+}
+function closeCfg(){
+  $("#cfg-overlay").classList.add("hidden");
+}
+
+/* ---- ミニマップ (装飾) ---- */
+function buildMinimap(){
+  const m = $("#minimap"); let h = "";
+  for(let i=0;i<44;i++){
+    const r = Math.random();
+    const cls = r<0.07 ? "art" : r<0.2 ? "hi" : "";
+    h += '<i class="'+cls+'" style="width:'+(18+Math.random()*52|0)+'px"></i>';
+  }
+  m.innerHTML = h;
+}
+
+/* ---- ゲーム選択 → スタート画面(スペースで開始) ---- */
+let CD = null;
+function selectGame(key){
+  let mode = "build";
+  if(key.indexOf("test-") === 0){ mode = "test"; key = key.slice(5); }
+  if(key==="random") key = ["color","blackjack","memory","rpg","reversi"][Math.floor(Math.random()*5)];
+  G.mode = mode;
+  G.key = key;
+  G.game = mode==="test" ? TESTS[key] : GAMES[key];
+  if(!G.game) return;
+  G.qs = G.game.qs;
+  G.counting = false;
+  if(CD){ clearTimeout(CD); CD = null; }
+  $("#fname").textContent = G.game.file;
+  $("#rd-file").textContent = G.game.file;
+  $("#rd-file2").textContent = G.game.file;
+  $("#rd-title").textContent = G.game.playTitle;
+  $("#rd-desc").textContent = G.game.playSub || G.game.desc;
+  $("#rd-count").textContent = "READY?";
+  showScreen("ready");
+  if(document.activeElement && document.activeElement.blur) document.activeElement.blur();
+}
+function startCountdown(){
+  if(G.scr !== "ready" || G.counting) return;
+  G.counting = true;
+  const el = $("#rd-count");
+  let n = 3;
+  const step = () => {
+    if(!G.counting) return;
+    if(n === 0){ G.counting = false; CD = null; SFX.done(); beginRun(); return; }
+    el.textContent = String(n);
+    SFX.ok();
+    n--;
+    CD = setTimeout(step, 1000);
+  };
+  step();
+}
+function cancelCountdown(toTitle){
+  G.counting = false;
+  if(CD){ clearTimeout(CD); CD = null; }
+  if(toTitle){ showScreen("title"); return; }
+  $("#rd-count").textContent = "READY?";
+}
+function beginRun(){
+  G.qi = 0; G.pos = 0; G.keys = 0; G.ok = 0; G.miss = 0; G.skip = 0;
+  if(G.mode === "test"){ G.pool = shuffle(G.qs.map((_, i) => i)); G.pi = 0; }
+  G.tLimit = G.mode==="test" ? 60 : (G.cfg.timelimit ? BASE_TIME * (G.cfg.easy ? 2.5 : 1) : Infinity);
+  G.tLeft = G.tLimit; G.elapsed = 0;
+  G.run = true; G.pause = false; G.done = false;
+  $("#pause-overlay").classList.add("hidden");
+  document.body.classList.remove("paused-hide");
+
+  if(document.activeElement && document.activeElement.blur) document.activeElement.blur();
+  $("#g-file").textContent = G.game.file;
+  $("#g-desc").textContent = G.game.desc + " を作る";
+  $("#g-game-str").textContent = '"' + G.key + '"';
+  $("#g-cfg-str").textContent = cfgDictText();
+  $("#sb-mode").textContent = G.mode==="test"
+    ? "test: " + G.key + " (60s)"
+    : "mode: " + G.key + (G.cfg.easy?" ・ easy":"") + (G.cfg.nomiss?" ・ no-miss":"");
+  const playLi = $("#btn-play") ? $("#btn-play").closest("li") : null;
+  if(playLi) playLi.style.display = "";
+  ["log-1","log-2","log-3"].forEach(id=>{ $("#"+id).innerHTML = "&#8203;"; });
+
+  showScreen("game");
+  pushLog("$ python3 build.py — ビルド開始…");
+  loadQ(); updateProgress(); updateStats(); renderTimer();
+  setStateDot("run");
+  G.last = performance.now();
+  cancelAnimationFrame(G.raf);
+  G.raf = requestAnimationFrame(tick);
+}
+
+/* ---- 問題のロード ---- */
+function loadQ(){
+  const q = G.mode === "test" ? G.qs[G.pool[G.pi]] : G.qs[G.qi];
+  G.pos = 0;
+  if(G.mode === "test"){
+    $("#q-label").innerHTML = '<span class="cm">#</span> ' + (G.qi+1) + ' 問目'
+      + ' <span class="cm">—</span> <span class="note">' + (G.game.blind ? "意味にあうコードを思い出して打とう(答えは非表示)" : "上の意味にあうコードを打とう") + '</span>'
+      + ' <span class="cm">・</span> <span class="note">Tab でスキップ</span>';
+    $("#ja-text").innerHTML = '<span class="ex-tag"># 意味</span> ' + esc(q.ja);
+  } else {
+    $("#q-label").innerHTML = '<span class="cm">#</span> Q' + pad2(G.qi+1) + " / " + pad2(G.qs.length)
+      + ' <span class="cm">—</span> <span class="note">' + esc(G.game.label) + " を作る</span>";
+    $("#ja-text").innerHTML = '<span class="ex-tag"># 解説</span> ' + esc(q.ja);
+  }
+  G.ch = [...q.c];
+  const pl = $("#prompt-line");
+  pl.classList.remove("miss","hit");
+  renderPrompt();
+  pl.scrollIntoView({ block:"center", behavior:"smooth" });
+}
+
+/* ---- プロンプト描画 ---- */
+function renderPrompt(){
+  let h = "";
+  const blind = G.mode === "test" && G.game && G.game.blind;
+  for(let i=0;i<G.ch.length;i++){
+    if(blind){
+      const cls = i<G.pos ? "t-done" : i===G.pos ? "t-cur" : "t-todo";
+      const c = i===G.pos ? "▣" : (i<G.pos ? "●" : "○");
+      h += '<span class="ch '+cls+'">'+c+"</span>";
+      continue;
+    }
+    const c = G.ch[i]===" " ? "\u00A0" : G.ch[i];
+    const cls = i<G.pos ? "t-done" : i===G.pos ? "t-cur" : "t-todo";
+    h += '<span class="ch '+cls+'">'+esc(c)+"</span>";
+  }
+  $("#prompt-tx").innerHTML = h;
+  $("#sb-lncol").textContent = "Ln " + (G.qi+1) + ", Col " + (G.pos+1);
+}
+
+/* ---- 入力処理 ---- */
+function onOk(){
+  G.keys++; G.ok++; SFX.key(); G.pos++;
+  if(G.pos >= G.ch.length) completeLine(); else renderPrompt();
+}
+function onMiss(){
+  G.keys++; G.miss++; SFX.miss();
+  updateProgress(); updateStats();
+  const pl = $("#prompt-line");
+  pl.classList.remove("miss"); void pl.offsetWidth; pl.classList.add("miss");
+  const mp = $("#miss-pop");
+  mp.classList.remove("show"); void mp.offsetWidth; mp.classList.add("show");
+  if(G.cfg.nomiss) finish("miss");
+}
+function nextTestQ(doneQ){
+  G.pi++;
+  if(G.pi >= G.pool.length){
+    G.pool = shuffle(G.qs.map((_, i) => i));
+    if(G.pool.length > 1 && G.qs[G.pool[0]] === doneQ) [G.pool[0], G.pool[1]] = [G.pool[1], G.pool[0]];
+    G.pi = 0;
+  }
+}
+function completeLine(){
+  const q = G.mode==="test" ? G.qs[G.pool[G.pi]] : G.qs[G.qi];
+  SFX.ok();
+  const pl = $("#prompt-line");
+  pl.classList.add("hit");
+  if(G.mode === "test"){
+    G.qi++;
+    pushLog('✓ ok — 「' + q.ja + "」→ " + q.c);
+    nextTestQ(q);
+    updateProgress();
+    setTimeout(loadQ, 140);
+    return;
+  }
+  pushLog('✓ ok — Q' + pad2(G.qi+1) + "「" + q.brief + "」をビルド");
+  G.qi++;
+  updateProgress();
+  if(G.qi >= G.qs.length) finish("win");
+  else setTimeout(loadQ, 140);
+}
+function skipWord(){
+  if(G.mode !== "test" || G.done || !G.run) return;
+  const q = G.qs[G.pool[G.pi]];
+  G.skip++;
+  SFX.miss();
+  pushLog("→ skip — 答え: " + q.c + "（" + q.ja + "）");
+  nextTestQ(q);
+  loadQ();
+}
+
+/* ---- ログ ---- */
+function pushLog(t){
+  for(let i=1;i<3;i++) $("#log-"+i).textContent = $("#log-"+(i+1)).textContent;
+  $("#log-3").innerHTML = '<span class="tag">' + esc(t.split(" ")[0]) + "</span>" + esc(t.slice(t.split(" ")[0].length));
+}
+
+/* ---- 進行表示 ---- */
+function updateProgress(){
+  if(G.mode === "test"){
+    $("#prog-num").textContent = pad2(G.qi) + " 語";
+    $("#prog-pct").textContent = G.qi + "語";
+    $("#prog-bar").style.width = Math.min(100, G.qi * 4) + "%";
+    $("#sb-keys").textContent = "keys " + G.keys + " ・ miss " + G.miss + " ・ skip " + G.skip;
+    return;
+  }
+  const total = G.qs.length, cleared = Math.min(G.qi, total);
+  $("#prog-num").textContent = pad2(cleared) + " / " + pad2(total);
+  const pct = Math.round(cleared/total*100);
+  $("#prog-pct").textContent = pct + "%";
+  $("#prog-bar").style.width = pct + "%";
+  $("#sb-keys").textContent = "keys " + G.keys + " ・ miss " + G.miss;
+}
+function updateStats(){
+  $("#st-keys").textContent = G.keys;
+  $("#st-miss").textContent = G.miss;
+  const acc = G.keys ? Math.round(G.ok/G.keys*100) : 100;
+  $("#st-acc").textContent = acc + "%";
+  $("#st-speed").textContent = G.elapsed > 0.5 ? (Math.round(G.keys/G.elapsed*100)/100).toFixed(2) : "--";
+}
+function renderTimer(){
+  const num = $("#time-num"), bar = $("#time-bar"), cbar = $("#time-cbar"), note = $("#time-note");
+  if(!isFinite(G.tLimit)){
+    num.textContent = "∞";
+    num.classList.remove("low");
+    cbar.classList.add("hidden");
+    note.textContent = " 時間無制限";
+    return;
+  }
+  cbar.classList.remove("hidden");
+  note.textContent = " 残り時間";
+  const s = Math.ceil(G.tLeft);
+  num.textContent = s + "s";
+  num.classList.toggle("low", s <= 15);
+  bar.style.width = Math.max(0, G.tLeft/G.tLimit*100) + "%";
+  cbar.classList.toggle("low", G.tLeft/G.tLimit < 0.2);
+}
+
+/* ---- メインループ ---- */
+function tick(ts){
+  if(G.scr !== "game" || G.done) return;
+  if(G.run && !G.pause){
+    G.elapsed += (ts - G.last) / 1000;
+    if(isFinite(G.tLimit)){
+      G.tLeft = Math.max(0, G.tLimit - G.elapsed);
+      if(G.tLeft <= 0){ renderTimer(); finish("time"); return; }
+    }
+  }
+  G.last = ts;
+  renderTimer(); updateStats();
+  G.raf = requestAnimationFrame(tick);
+}
+
+/* ---- 終了 / ランク ---- */
+function calcRank(pct, acc, spd){
+  if(pct >= 100){
+    if(acc >= 98 && spd >= 2.2) return ["S","完璧なビルド — プロ級!"];
+    if(acc >= 95) return ["A","高品質なコード"];
+    return ["B","ちゃんと動くゲームが作れた!"];
+  }
+  if(pct >= 75) return ["C","あと少しで完成"];
+  if(pct >= 50) return ["D","要デバッグ"];
+  if(pct > 0)   return ["E","途中までビルド — 続きはリベンジ!"];
+  return ["F","異常終了"];
+}
+const RANK_COMMENT = {
+  S:"1発でリリースできる品質。キーボードが熱いぜ。",
+  A:"美しいコード。その調子!",
+  B:"動くものを作れたエンジニアは偉い。",
+  C:"もう少し早打ちできたらランクアップ!",
+  D:"ミスを減らすのが次の課題。",
+  E:"途中までのコードも無駄じゃない。次は完成させよう。",
+  F:"まだまだこれから。旗は立てたも同じ。",
+};
+const EXIT_NOTES = {
+  win:  ["0","ビルド成功 — ゲーム完成!"],
+  time: ["1","タイムアウト"],
+  miss: ["1","ノーミスモードで終了"],
+  quit: ["1","途中でやめた"],
+};
+function finish(reason){
+  if(G.done) return;
+  G.done = true; G.run = false; G.pause = false;
+  $("#pause-overlay").classList.add("hidden");
+  $("#cfg-overlay").classList.add("hidden");
+  document.body.classList.remove("paused-hide");
+  setStateDot("done");
+
+  const total = G.qs.length, cleared = Math.min(G.qi, total);
+  const pct = Math.round(cleared/total*100);
+  const acc = G.keys ? Math.round(G.ok/G.keys*1000)/10 : 100;
+  const spd = Math.round(G.keys/Math.max(G.elapsed,1)*100)/100;
+
+  let rank, msg;
+  if(G.mode === "test"){
+    const w = G.qi, th = G.game.blind ? [25,20,15,10,5] : [40,32,24,16,8];
+    const msgs = ["超プロ級! 覚えすぎ!","すごい! 単語マスター","よくできました!","いいペース!","まずまず!","これから鍛えよう!"];
+    let ti = th.findIndex(t => w >= t);
+    if(ti < 0) ti = th.length;
+    rank = ["S","A","B","C","D","E"][ti];
+    msg = w + " 語 — " + msgs[ti];
+  }
+  else if(reason === "miss"){ rank = "F"; msg = "ノーミスモード終了 — 惜しい!"; }
+  else [rank, msg] = calcRank(pct, acc, spd);
+
+  $("#r-game").textContent = '"' + G.key + '"';
+  $("#r-game-note").textContent = G.game.desc;
+  $("#r-file").textContent = G.mode==="test" ? G.game.file : "build/" + G.game.file;
+  if(G.mode === "test"){
+    $("#r-cleared").textContent = G.qi + " 語";
+    $("#r-pct").textContent = "ランダム出題";
+  } else {
+    $("#r-cleared").textContent = pad2(cleared) + " / " + pad2(total);
+    $("#r-pct").textContent = pct + "%";
+  }
+  $("#r-time").textContent = G.elapsed.toFixed(1) + "s";
+  $("#r-limit").textContent = G.mode==="test"
+    ? "制限 60s (テスト固定)"
+    : (G.cfg.timelimit ? "制限 " + Math.round(G.tLimit) + "s" + (G.cfg.easy ? " (easy)" : "") : "制限なし");
+  $("#r-keys").textContent = G.keys;
+  $("#r-keys-note").textContent = "ok " + G.ok + " ・ miss " + G.miss;
+  $("#r-skip").textContent = G.skip;
+  $("#r-acc").textContent = acc + "%";
+  $("#r-speed").textContent = spd.toFixed(2);
+  const en = EXIT_NOTES[reason] || ["1","異常終了"];
+  $("#r-exit").textContent = G.mode==="test" ? "0" : en[0];
+  $("#r-exit-note").textContent = G.mode==="test"
+    ? (reason === "time" ? "時間いっぱい — おつかれ!" : "テスト終了 — おつかれ!")
+    : en[1];
+  $("#r-rank").textContent = '"' + rank + '"';
+  $("#r-rank-note").textContent = msg;
+  $("#r-comment").textContent = RANK_COMMENT[rank] || "";
+  const g = $("#g-rank");
+  g.textContent = rank;
+  g.className = "g-rank g-" + rank;
+  $("#g-msg").textContent = msg;
+  try{
+    if(G.mode === "test"){
+      const prev = JSON.parse(localStorage.getItem("gb_best_test_" + G.key) || "null");
+      if(!prev || G.qi > prev.words || (G.qi === prev.words && G.skip < prev.skip)){
+        localStorage.setItem("gb_best_test_" + G.key, JSON.stringify({ words: G.qi, skip: G.skip, acc }));
+      }
+    } else if(reason === "win"){
+      const R = {S:4,A:3,B:2,C:1,D:0,E:-1,F:-2};
+      const prev = JSON.parse(localStorage.getItem("gb_best_" + G.key) || "null");
+      if(!prev || R[rank] > R[prev.rank] || (R[rank] === R[prev.rank] && spd > prev.spd)){
+        localStorage.setItem("gb_best_" + G.key, JSON.stringify({ rank, spd, acc }));
+      }
+    }
+  }catch(e){}
+  refreshBest();
+  const playLi = $("#btn-play") ? $("#btn-play").closest("li") : null;
+  if(playLi) playLi.style.display = G.mode==="test" ? "none" : "";
+  G.lastResult = G.mode==="test"
+    ? { title: G.game.label, body: "結果: " + G.qi + "語 ・ miss " + G.miss + " ・ skip " + G.skip }
+    : { title: G.game.label, body: "ランク " + rank + " ・ 正確率 " + acc + "% ・ 速度 " + spd.toFixed(2) + "k/s" };
+
+  showScreen("result");
+  (reason === "win" || G.mode === "test") ? SFX.done() : SFX.fail();
+}
+
+/* ---- 一時停止 ---- */
+function togglePause(){
+  if(G.scr !== "game" || G.done) return;
+  G.pause = !G.pause;
+  $("#pause-overlay").classList.toggle("hidden", !G.pause);
+  document.body.classList.toggle("paused-hide", G.pause);
+  setStateDot(G.pause ? "pause" : "run");
+}
+
+/* ---- 結果 → ゲームで遊ぶ ---- */
+const PLAY_GEN = { n: 0 };
+function enterPlay(){
+  if(G.mode === "test"){ showScreen("title"); return; }
+  PLAY_GEN.n++;            // ふるいゲームのタイマーを全停止
+  showScreen("play");
+  $("#play-file").textContent = G.game.file;
+  const panel = $("#play-panel");
+  panel.innerHTML = "";
+  PLAYERS[G.key](panel);
+}
+
+const PLAYERS = { color: startColorCards, blackjack: startBJ, memory: startMemory, rpg: startRPG, reversi: startReversi };
+
+/* ---- 終了バナー + 再戦ボタン ---- */
+function playEnd(panel, outcome, text, restart){
+  const cls = outcome===true ? "win" : outcome==="draw" ? "draw" : "lose";
+  const d = document.createElement("div");
+  d.className = "bigmsg " + cls;
+  d.textContent = text;
+  panel.appendChild(d);
+  const row = document.createElement("div");
+  row.className = "gbtn-row";
+  const b1 = document.createElement("button");
+  b1.type = "button";
+  b1.className = "gbtn primary"; b1.textContent = "もう一度遊ぶ";
+  b1.onclick = () => { PLAY_GEN.n++; panel.innerHTML = ""; restart(panel); };
+  const b2 = document.createElement("button");
+  b2.type = "button";
+  b2.className = "gbtn"; b2.textContent = "select_game() — えらびなおす";
+  b2.onclick = () => showScreen("title");
+  row.appendChild(b1); row.appendChild(b2);
+  panel.appendChild(row);
+  outcome === false ? SFX.fail() : SFX.done();
+  if(document.activeElement && document.activeElement.blur) document.activeElement.blur();
+}
+
+/* ================================================================
+   ◆ カラーカードバトル（UNO風 ・ 独自デザイン）
+   色か数字が同じカードを出す。スキップ/+2/ワイルド(+4)あり。
+   ================================================================ */
+function startColorCards(panel){
+  const gen = ++PLAY_GEN.n;
+  const alive = () => gen === PLAY_GEN.n;
+  const C = ["red","blue","green","yellow"];
+  const CJP = { red:"あか", blue:"あお", green:"みどり", yellow:"きいろ" };
+  const CHEX = { red:"#e0564a", blue:"#4a8fe0", green:"#4ab86a", yellow:"#e0b84a" };
+  const CV = { skip:"スキップ", d2:"+2", wild:"ワイルド", w4:"ワイルド+4" };
+  let deck=[], hand=[], cpu=[], pile=[], top=null, curColor=null;
+  let turn="p", over=false, drew=false, pending=null;
+
+  panel.innerHTML =
+    '<div class="pv-head"><span class="pv-title">◆ カラーカードバトル — CPU対戦</span>' +
+    '<span class="pv-sub">色か数字が同じカードをクリックで出す（出せるカードは光る）。山札クリックで 1 枚引く → 出せるなら出す、出せなければ「パス」。</span></div>' +
+    '<div class="cc-turn" id="cc-turn">▼ あなたの番</div>' +
+    '<div class="cc-zone" id="cc-czone"><div class="pv-label">CPU の手札 <span id="cc-cpu-n">0</span> 枚</div><div class="cc-cpu" id="cc-cpu"></div></div>' +
+    '<div class="cc-row">' +
+      '<div class="cc-slot"><div class="pv-label">山札 <span id="cc-deck-n">0</span> 枚<br>（クリックで 1 枚引く）</div><button class="ccard back" id="cc-deck" type="button" aria-label="山札から1枚引く"><span class="vb">GB</span></button></div>' +
+      '<div class="cc-slot"><div class="pv-label">場のカード</div><div id="cc-top"></div></div>' +
+      '<div class="cc-slot"><div class="pv-label">いまの色</div><div class="cc-cur" id="cc-color">--</div></div>' +
+    '</div>' +
+    '<div class="cc-msg" id="cc-msg"></div>' +
+    '<div class="cc-wild hidden" id="cc-wild">ワイルド! 出す色をえらんでね:' +
+      '<button class="ccpick" type="button" data-c="red" style="--cc:#e0564a" aria-label="あか"></button>' +
+      '<button class="ccpick" type="button" data-c="blue" style="--cc:#4a8fe0" aria-label="あお"></button>' +
+      '<button class="ccpick" type="button" data-c="green" style="--cc:#4ab86a" aria-label="みどり"></button>' +
+      '<button class="ccpick" type="button" data-c="yellow" style="--cc:#e0b84a" aria-label="きいろ"></button>' +
+      '<button class="gbtn" id="cc-wild-cancel" type="button">キャンセル（カードをもどす）</button>' +
+    '</div>' +
+    '<div class="gbtn-row"><button class="gbtn" id="cc-pass" type="button">パス（ターンを終わる）</button></div>' +
+    '<div class="cc-zone" id="cc-pzone"><div class="pv-label">あなたの手札</div><div class="cc-hand" id="cc-hand"></div></div>';
+
+  const q = s => panel.querySelector(s);
+  const msg = t => { const el = q("#cc-msg"); if(el) el.textContent = t; };
+
+  function newDeck(){
+    const d = [];
+    C.forEach(c=>{
+      d.push({c, v:"0"});
+      for(let n=1;n<=9;n++){ d.push({c, v:String(n)}); d.push({c, v:String(n)}); }
+      d.push({c, v:"skip"}, {c, v:"skip"}, {c, v:"d2"}, {c, v:"d2"});
+    });
+    for(let i=0;i<4;i++) d.push({c:"wild", v:"wild"}, {c:"wild", v:"w4"});
+    return shuffle(d);
+  }
+  function refill(){
+    if(pile.length <= 1) return false;
+    const t = pile.pop();
+    deck = shuffle(pile);
+    pile = [t];
+    return true;
+  }
+  function drawTo(target, n){
+    let got = 0;
+    for(let i=0;i<n;i++){
+      if(!deck.length && !refill()) break;
+      target.push(deck.pop());
+      got++;
+    }
+    return got;
+  }
+  function canPlay(card){ return !top || card.c === "wild" || card.c === curColor || card.v === top.v; }
+  function cardName(card){
+    if(card.c === "wild") return CV[card.v];
+    return CJP[card.c] + "の" + (CV[card.v] || card.v);
+  }
+  function cardEl(card, small, tag){
+    const el = document.createElement(tag || "button");
+    if(tag !== "div") el.type = "button";
+    el.className = "ccard" + (small ? " small" : "");
+    if(card.c !== "wild") el.classList.add("c-" + card.c);
+    const sym = ({skip:"⊘", d2:"+2", w4:"+4", wild:"★"})[card.v] || card.v;
+    const lbl = card.c === "wild" ? "WILD" : (({skip:"SKIP", d2:"+2"})[card.v] || CJP[card.c]);
+    el.innerHTML = '<span class="v">' + sym + '</span>' + (small ? "" : '<span class="lbl">' + lbl + '</span>');
+    if(!small) el.title = cardName(card);
+    return el;
+  }
+
+  function render(){
+    if(!q("#cc-cpu-n")) return;   // 再戦で作り直されたあとなら何もしない
+    q("#cc-cpu-n").textContent = cpu.length;
+    q("#cc-deck-n").textContent = deck.length;
+    const cu = q("#cc-cpu");
+    cu.innerHTML = "";
+    for(let i=0;i<Math.min(cpu.length,15);i++){
+      const d = document.createElement("div");
+      d.className = "ccard small back";
+      d.innerHTML = '<span class="vb">GB</span>';
+      cu.appendChild(d);
+    }
+    const te = q("#cc-top");
+    te.innerHTML = "";
+    if(top){
+      const el = cardEl(top, false, "div");
+      el.style.pointerEvents = "none";
+      te.appendChild(el);
+    }
+    q("#cc-color").innerHTML = curColor
+      ? '<b style="color:' + CHEX[curColor] + '">◆</b> ' + CJP[curColor]
+      : "--";
+    const h = q("#cc-hand");
+    h.innerHTML = "";
+    hand.forEach((card,i)=>{
+      const el = cardEl(card, false, "button");
+      const playable = turn === "p" && !over && !pending && canPlay(card);
+      if(playable) el.classList.add("playable");
+      else el.disabled = true;
+      el.onclick = () => playerPick(i);
+      h.appendChild(el);
+    });
+    q("#cc-pass").disabled = !(turn === "p" && !over && !pending && drew);
+    q("#cc-pzone").classList.toggle("active", turn === "p" && !over);
+    q("#cc-czone").classList.toggle("active", turn === "c" && !over);
+    q("#cc-wild").classList.toggle("hidden", !pending);
+    q("#cc-turn").textContent = over ? "— 対戦終了 —" : (turn === "p" ? "▼ あなたの番" : "▼ CPUの番…");
+  }
+
+  function playerPick(i){
+    if(over || pending || turn !== "p") return;
+    const card = hand[i];
+    if(!canPlay(card)){ msg("そのカードは出せない! 色か数字が同じものをえらんでね"); SFX.miss(); return; }
+    hand.splice(i,1);
+    if(card.c === "wild"){ pending = card; msg("ワイルド! 出す色をえらんでね（やめるならキャンセル）"); render(); return; }
+    commitPlay(card, null, "p");
+  }
+
+  // 1枚プレイしたあとのターン進行をここにまとめた（バグりやすい中心部分）
+  function commitPlay(card, chosen, who){
+    pile.push(card);
+    top = card;
+    curColor = chosen || card.c;
+    const opp = who === "p" ? cpu : hand;
+    const oppName = who === "p" ? "CPU" : "あなた";
+    const myName = who === "p" ? "あなた" : "CPU";
+    let extra = "", again = false;
+    if(card.v === "skip"){ again = true; extra = oppName + "は1回休み!"; }
+    else if(card.v === "d2"){ drawTo(opp, 2); again = true; extra = oppName + "が2枚引いて1回休み!"; }
+    else if(card.v === "w4"){ drawTo(opp, 4); again = true; extra = oppName + "が4枚引いて1回休み!"; }
+    SFX.key();
+    const said = myName + "が「" + cardName(card) + "」を出した"
+      + (card.c === "wild" ? "（色は " + CJP[curColor] + "）" : "")
+      + (extra ? " — " + extra : "");
+    render();
+    if(who === "p" && !hand.length) return end(true);
+    if(who === "c" && !cpu.length) return end(false);
+
+    if(again && who === "c"){
+      msg(said);
+      setTimeout(()=>{ if(alive() && !over) cpuTurn(); }, 1100);
+      return;
+    }
+    if(who === "p"){
+      if(again){ turn = "p"; drew = false; msg(said + " — もう1回あなたの番!"); render(); }
+      else {
+        turn = "c"; drew = false; msg(said + " — CPUの番…"); render();
+        setTimeout(()=>{ if(alive() && !over) cpuTurn(); }, 900);
+      }
+    } else {
+      turn = "p"; drew = false; msg(said + " — あなたの番!"); render();
+    }
+  }
+
+  function cpuColor(){
+    const cnt = {};
+    cpu.forEach(c=>{ if(c.c !== "wild") cnt[c.c] = (cnt[c.c]||0)+1; });
+    let best = null, n = 0;
+    for(const k in cnt) if(cnt[k] > n){ best = k; n = cnt[k]; }
+    return best || C[Math.floor(Math.random()*4)];
+  }
+  function cpuTurn(){
+    if(over || !alive()) return;
+    let idx = cpu.findIndex(c => canPlay(c) && c.c !== "wild");
+    if(idx < 0) idx = cpu.findIndex(c => canPlay(c));
+    if(idx < 0){
+      const got = drawTo(cpu, 1);
+      if(got) idx = cpu.findIndex(c => canPlay(c));
+      if(idx < 0){
+        turn = "p"; drew = false;
+        msg(got ? "CPUは引いたけど出せるカードがなくてパス。あなたの番!" : "CPUはパス。あなたの番!");
+        render();
+        return;
+      }
+    }
+    const card = cpu.splice(idx,1)[0];
+    const chosen = card.c === "wild" ? cpuColor() : null;
+    commitPlay(card, chosen, "c");
+  }
+  function end(win){
+    over = true;
+    render();
+    playEnd(panel, win, win ? "あなたの勝ち! お見事!" : "CPUの勝ち… もう1回!", startColorCards);
+  }
+
+  q("#cc-deck").onclick = () => {
+    if(over || pending || turn !== "p") return;
+    if(drew){ msg("さっき引いたあと — カードを出すか「パス」を押してね"); return; }
+    const got = drawTo(hand, 1);
+    if(!got){
+      turn = "c"; drew = false;
+      msg("山札も捨て札も空っぽ… パス。CPUの番…");
+      render();
+      setTimeout(()=>{ if(alive() && !over) cpuTurn(); }, 800);
+      return;
+    }
+    drew = true; SFX.key();
+    msg(hand.some(canPlay)
+      ? "1 枚引いた。光っているカードをクリックで出せる! 出したくなければ「パス」"
+      : "1 枚引いた。出せるカードなし…「パス」を押してね");
+    render();
+  };
+  q("#cc-pass").onclick = () => {
+    if(over || pending || turn !== "p") return;
+    if(!drew){ msg("パスの前に、山札をクリックして 1 枚引いてね"); return; }
+    turn = "c"; drew = false;
+    msg("パス。CPUの番…");
+    render();
+    setTimeout(()=>{ if(alive() && !over) cpuTurn(); }, 800);
+  };
+  $$("#cc-wild .ccpick").forEach(b => b.onclick = () => {
+    if(!pending) return;
+    const card = pending; pending = null;
+    commitPlay(card, b.dataset.c, "p");
+  });
+  q("#cc-wild-cancel").onclick = () => {
+    if(!pending) return;
+    hand.push(pending);
+    pending = null;
+    msg("ワイルドはやめた。カードを出すか、山札から引いてね");
+    render();
+  };
+
+  // ---- 初期化 ----
+  deck = newDeck();
+  drawTo(hand, 7); drawTo(cpu, 7);
+  let t = deck.pop(), guard = 0;
+  while(t && !/^[0-9]$/.test(t.v) && guard++ < 200){ deck.unshift(t); shuffle(deck); t = deck.pop(); }
+  top = t; curColor = t.c; pile = [t];
+  turn = "p"; drew = false; pending = null; over = false;
+  msg("あなたの番! 光っているカードをクリック。なければ山札をクリックして 1 枚引こう");
+  render();
+}
+
+/* ================================================================
+   ◇ NEON 21（ブラックジャック ・ 独自デザイン）
+   ================================================================ */
+function startBJ(panel){
+  const gen = ++PLAY_GEN.n;
+  const alive = () => gen === PLAY_GEN.n;
+  const SUIT = { S:"♠", H:"♥", D:"♦", C:"♣" };
+  const RED = { H:1, D:1 };
+  const RANKS = ["A","2","3","4","5","6","7","8","9","10","J","Q","K"];
+  let deck=[], ph=[], dh=[], over=false, busy=false;
+
+  panel.innerHTML =
+    '<div class="pv-head"><span class="pv-title">◇ NEON 21 — ディーラー対戦</span>' +
+    '<span class="pv-sub">21 を超えなければ何枚でも引ける (HIT)。止まったらディーラーが 17 以上になるまで引いて勝負 (STAND)。J・Q・K は 10、A は 1 または 11。</span></div>' +
+    '<div class="bj-zone dealer"><div class="pv-label">ディーラー</div><div class="cardrow" id="bj-d"></div><div class="bj-total" id="bj-dt"></div></div>' +
+    '<div class="bj-zone"><div class="pv-label">あなた</div><div class="cardrow" id="bj-p"></div><div class="bj-total" id="bj-pt"></div></div>' +
+    '<div class="cc-msg" id="bj-msg"></div>' +
+    '<div class="gbtn-row"><button class="gbtn primary" id="bj-hit" type="button">HIT — もう1枚引く</button>' +
+    '<button class="gbtn" id="bj-stand" type="button">STAND — ここで止まる</button></div>';
+
+  const q = s => panel.querySelector(s);
+  const msg = t => { const el = q("#bj-msg"); if(el) el.textContent = t; };
+
+  function freshDeck(){
+    const d = [];
+    for(const s of ["S","H","D","C"]) for(const r of RANKS) d.push({ s, r });
+    return shuffle(d);
+  }
+  function draw(){
+    if(!deck.length) deck = freshDeck();   // 山札が尽きたら新しい 1 組をシャッフル
+    return deck.pop();
+  }
+  function total(h){
+    let t = 0, a = 0;
+    for(const c of h){
+      const n = +c.r;
+      t += isNaN(n) ? 10 : n;
+      if(c.r === "A") a++;
+    }
+    t += a;                                // A はまず 1 として数える
+    for(let i=0;i<a;i++) if(t + 10 <= 21) t += 10;   // 余裕があれば 11 扱いに
+    return t;
+  }
+  function cardEl(c, hole){
+    const d = document.createElement("div");
+    d.className = "ncard" + (RED[c.s] ? " red" : "") + (hole ? " hole" : "");
+    d.innerHTML = '<span>' + c.r + '</span><span class="s">' + SUIT[c.s] + '</span>';
+    return d;
+  }
+  function render(hole){
+    const dd = q("#bj-d"); dd.innerHTML = "";
+    dh.forEach((c,i)=> dd.appendChild(cardEl(c, hole && i === 1)));
+    q("#bj-dt").innerHTML = hole ? "合計 <b>?</b>（1枚は伏せ）" : "合計 <b>" + total(dh) + "</b>";
+    const pp = q("#bj-p"); pp.innerHTML = "";
+    ph.forEach(c => pp.appendChild(cardEl(c, false)));
+    q("#bj-pt").innerHTML = "合計 <b>" + total(ph) + "</b>";
+  }
+  function setBtns(on){
+    q("#bj-hit").disabled = !on;
+    q("#bj-stand").disabled = !on;
+  }
+  function end(outcome, text){
+    over = true; setBtns(false);
+    playEnd(panel, outcome, text, startBJ);
+  }
+
+  q("#bj-hit").onclick = () => {
+    if(over || busy) return;
+    ph.push(draw());
+    SFX.key(); render(true);
+    const t = total(ph);
+    if(t > 21) end(false, t + " — バースト… あなたの負け");
+    else if(t === 21) msg("21ピッタリ! このまま STAND が勝ち筋!");
+    else msg("合計 " + t + "。引く? 止まる?");
+  };
+  q("#bj-stand").onclick = () => {
+    if(over || busy) return;
+    busy = true; setBtns(false);
+    render(false);
+    msg("ディーラーがカードを開けた…");
+    const step = () => {
+      if(!alive()) return;
+      if(total(dh) < 17){
+        dh.push(draw());
+        render(false);
+        SFX.key();
+        msg("ディーラーが引いた（合計 " + total(dh) + "）");
+        setTimeout(step, 800);
+      } else {
+        const p = total(ph), d = total(dh);
+        if(d > 21) end(true, "ディーラーがバースト（" + d + "）! あなたの勝ち!");
+        else if(p > d) end(true, p + " 対 " + d + " — あなたの勝ち!");
+        else if(p < d) end(false, p + " 対 " + d + " — ディーラーの勝ち…");
+        else end("draw", p + " 対 " + d + " — 引き分け（プッシュ）");
+      }
+    };
+    setTimeout(step, 700);
+  };
+
+  // ---- 初期化 ----
+  deck = freshDeck();
+  ph = [draw(), draw()];
+  dh = [draw(), draw()];
+  over = false; busy = false;
+  setBtns(true);
+  render(true);
+  const t0 = total(ph);
+  msg(t0 === 21 ? "Black Jack!! そのまま STAND!" : "あなたの番 — HIT か STAND をえらんでね");
+}
+
+/* ================================================================
+   ⚔ RPGバトル — スライムキングを倒せ
+   ================================================================ */
+function startRPG(panel){
+  const gen = ++PLAY_GEN.n;
+  const alive = () => gen === PLAY_GEN.n;
+  let hero, en, charged, over, lock, pAtkStreak;
+
+  panel.innerHTML =
+    '<div class="pv-head"><span class="pv-title">⚔ RPGバトル (HARD) — スライムキングを倒せ</span>' +
+    '<span class="pv-sub">たたかうだけじゃ勝てない! 攻撃を受けると敵は体を「硬化」させ物理攻撃を半減 — 粉砕できるのはファイアだけ。ピンチになると薬で回復し、MPも吸ってくる。MP は毎ターン 2 回復。</span></div>' +
+    '<div class="combat">' +
+      '<div class="fighter"><div class="fname">勇者</div><div class="flv">Lv10 の勇者</div>' +
+        '<div class="statbar hp"><i id="r-hp"></i><span id="r-hpt"></span></div>' +
+        '<div class="statbar mp"><i id="r-mp"></i><span id="r-mpt"></span></div></div>' +
+      '<div class="fighter"><div class="fname">スライムキング</div><div class="flv">BOSS ・ HARD</div>' +
+        '<div class="statbar en"><i id="r-ehp"></i><span id="r-eht"></span></div></div>' +
+    '</div>' +
+    '<div id="rpg-log"></div>' +
+    '<div class="cc-msg" id="rpg-msg"></div>' +
+    '<div class="gbtn-row">' +
+      '<button class="gbtn primary" id="r-atk" type="button">たたかう</button>' +
+      '<button class="gbtn" id="r-fire" type="button">ファイア (MP 8)</button>' +
+      '<button class="gbtn" id="r-heal" type="button">かいふく (MP 6)</button>' +
+    '</div>';
+
+  const q = s => panel.querySelector(s);
+  const logEl = q("#rpg-log");
+  function log(t, cls){
+    const d = document.createElement("div");
+    if(cls) d.className = cls;
+    d.innerHTML = t;
+    logEl.appendChild(d);
+    while(logEl.children.length > 40) logEl.removeChild(logEl.firstChild);
+    logEl.scrollTop = logEl.scrollHeight;
+  }
+  function bars(){
+    const hp = Math.max(0, hero.hp), ehp = Math.max(0, en.hp);
+    q("#r-hp").style.width = hp/hero.mhp*100 + "%";
+    q("#r-hpt").textContent = "HP " + hp + " / " + hero.mhp;
+    q("#r-mp").style.width = hero.mp/hero.mmp*100 + "%";
+    q("#r-mpt").textContent = "MP " + hero.mp + " / " + hero.mmp;
+    q("#r-ehp").style.width = ehp/en.mhp*100 + "%";
+    let tag = "";
+    if(en.hardened) tag += "  ◆硬化! (物理半減・ファイアで粉砕)";
+    if(charged) tag += "  ⚡力をためている!";
+    if(en.potions > 0) tag += "  薬 ×" + en.potions;
+    q("#r-eht").textContent = "HP " + ehp + " / " + en.mhp + tag;
+  }
+  function setBtns(on){
+    q("#r-atk").disabled = !on;
+    q("#r-fire").disabled = !on;
+    q("#r-heal").disabled = !on;
+  }
+  function end(win, text){
+    over = true; setBtns(false); bars();
+    playEnd(panel, win, text, startRPG);
+  }
+  function act(kind){
+    if(over || lock) return;
+    if(kind === "atk"){
+      let d = rnd(8,15);
+      const halved = en.hardened;
+      if(halved) d = Math.ceil(d/2);
+      en.hp -= d;
+      log("勇者の攻撃! スライムキングに <b>" + d + "</b> のダメージ!" + (halved ? " <span class='r'>(硬化で半減… ファイアが効く!)</span>" : ""));
+      SFX.key();
+      pAtkStreak++;
+      if(!en.hardened && !charged && pAtkStreak >= 3){
+        en.hardened = true; pAtkStreak = 0;
+        log("連続攻撃に怒ったスライムキングは体を<b>硬化</b>させた! 物理攻撃が半減する…!", "r");
+      }
+    } else if(kind === "fire"){
+      if(hero.mp < 8){ log("MPが足りない!（ファイアは MP 8 必要）", "r"); return; }
+      hero.mp -= 8;
+      const d = rnd(18,32);
+      const broke = en.hardened;
+      en.hardened = false;
+      pAtkStreak = 0;
+      en.hp -= d;
+      log("勇者は <b>ファイア</b> をとなえた! スライムキングに <b>" + d + "</b> の大ダメージ!" + (broke ? " <b>硬化を粉砕した!</b>" : ""));
+      SFX.ok();
+    } else if(kind === "heal"){
+      if(hero.mp < 6){ log("MPが足りない!（かいふくは MP 6 必要）", "r"); return; }
+      hero.mp -= 6;
+      pAtkStreak = 0;
+      const h = rnd(20,28);
+      hero.hp = Math.min(hero.mhp, hero.hp + h);
+      log("勇者は立ち止まって休んだ… HPが <b>" + h + "</b> 回復!", "g");
+      SFX.key();
+    }
+    bars();
+    if(en.hp <= 0) return end(true, "スライムキングを倒した! HARD制覇 — お見事!");
+    lock = true; setBtns(false);
+    q("#rpg-msg").textContent = "スライムキングの番…";
+    setTimeout(()=>{ if(alive()) enemyTurn(); }, 800);
+  }
+  function enemyTurn(){
+    if(over || !alive()) return;
+    if(charged){
+      const d = rnd(22,30);
+      hero.hp -= d;
+      charged = false;
+      log("ためた力が炸裂! スライムキングの強攻撃! 勇者に <b>" + d + "</b> のダメージ!", "r");
+    } else if(en.hp <= en.mhp*0.35 && en.potions > 0){
+      en.potions--;
+      const h = rnd(16,22);
+      en.hp = Math.min(en.mhp, en.hp + h);
+      log("スライムキングはぷるぷると揺れて <b>" + h + "</b> 回復した! (残り薬 ×" + en.potions + ")", "r");
+    } else if(!en.hardened && Math.random() < 0.22){
+      en.hardened = true;
+      log("スライムキングは体を<b>硬化</b>させた! 物理攻撃は効きにくい — ファイアで粉砕しよう!", "r");
+    } else if(Math.random() < 0.2 && hero.mp > 0){
+      const t = rnd(4,7);
+      hero.mp = Math.max(0, hero.mp - t);
+      log("ねばねば液! 勇者の MP を <b>" + t + "</b> 吸い取られた…!", "r");
+    } else if(Math.random() < 0.3){
+      charged = true;
+      log("スライムキングはおおきく息を吸い込んでいる…! <b>つぎは危ない! かいふくも考えよう</b>", "r");
+    } else {
+      const d = rnd(8,15);
+      hero.hp -= d;
+      log("スライムキングの体当たり! 勇者に <b>" + d + "</b> のダメージ!");
+    }
+    if(hero.hp > 0){
+      const rg = Math.min(2, hero.mmp - hero.mp);
+      if(rg > 0) hero.mp += rg;
+    }
+    bars();
+    if(hero.hp <= 0) return end(false, "勇者は倒れた… 硬化をファイアで粉砕しながら再挑戦しよう!");
+    lock = false; setBtns(true);
+    q("#rpg-msg").textContent = "どうする? コマンドをえらんでね";
+  }
+
+  q("#r-atk").onclick = () => act("atk");
+  q("#r-fire").onclick = () => act("fire");
+  q("#r-heal").onclick = () => act("heal");
+
+  // ---- 初期化 ----
+  hero = { hp:120, mhp:120, mp:40, mmp:40 };
+  en = { hp:150, mhp:150, hardened:false, potions:2 };
+  charged = false; over = false; lock = false; pAtkStreak = 0;
+  logEl.innerHTML = "";
+  log("スライムキングが あらわれた! (HARD — 薬 ×2 持ち)", "r");
+  log("コマンドをえらんでバトル開始! 硬化されたらファイアで粉砕! MP は毎ターン 2 回復。");
+  bars(); setBtns(true);
+  q("#rpg-msg").textContent = "どうする? コマンドをえらんでね";
+}
+
+/* ================================================================
+   ▚ しんけいすいじゃく — 16枚のペア合わせ
+   ================================================================ */
+function startMemory(panel){
+  const gen = ++PLAY_GEN.n;
+  const alive = () => gen === PLAY_GEN.n;
+  const SYMS = [
+    { s:"A", c:"#ff6a56" }, { s:"B", c:"#49c6e8" }, { s:"C", c:"#a8cf53" }, { s:"D", c:"#e7b83d" },
+    { s:"E", c:"#f2913b" }, { s:"F", c:"#b48ce8" }, { s:"G", c:"#4ad0b0" }, { s:"H", c:"#e86a9a" },
+  ];
+  let cards=[], open=[], matched, moves=0, lock=false, over=false;
+
+  panel.innerHTML =
+    '<div class="pv-head"><span class="pv-title">▚ しんけいすいじゃく — ペアを合わせろ</span>' +
+    '<span class="pv-sub">16枚のカードから同じ文字のペアを探す。2枚クリックしてめくる。そろったペアは表のまま。全8ペアをそろえてクリア!</span></div>' +
+    '<div class="cc-turn">手数 <b id="mem-moves">0</b> ・ ペア <b id="mem-pairs">0</b> / 8</div>' +
+    '<div class="mem-grid" id="mem-grid"></div>' +
+    '<div class="cc-msg" id="mem-msg"></div>';
+
+  const q = s => panel.querySelector(s);
+  const msg = t => { const el = q("#mem-msg"); if(el) el.textContent = t; };
+  function render(){
+    const g = q("#mem-grid");
+    if(!g) return;
+    g.innerHTML = "";
+    cards.forEach((cd, i) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      const isOpen = open.includes(i) || matched.has(i);
+      b.className = "mem-card" + (matched.has(i) ? " done" : isOpen ? " open" : "");
+      if(isOpen){ b.style.setProperty("--cc", cd.c); b.textContent = cd.s; }
+      else b.innerHTML = '<span class="q">?</span>';
+      b.onclick = () => click(i);
+      g.appendChild(b);
+    });
+    q("#mem-moves").textContent = moves;
+    q("#mem-pairs").textContent = matched.size / 2;
+  }
+  function click(i){
+    if(over || lock || open.includes(i) || matched.has(i)) return;
+    open.push(i);
+    SFX.key();
+    if(open.length === 2){
+      moves++;
+      const [a, b] = open;
+      if(cards[a].s === cards[b].s){
+        matched.add(a); matched.add(b);
+        open = [];
+        SFX.ok();
+        render();
+        if(matched.size === cards.length){
+          over = true;
+          playEnd(panel, true, "全ペア発見! 手数 " + moves + " でクリア!", startMemory);
+          return;
+        }
+        msg("そろった! 「" + cards[a].s + "」のペア");
+      } else {
+        lock = true;
+        render();
+        msg("ちがった… うろおぼえ? もう1回!");
+        SFX.miss();
+        setTimeout(() => { if(!alive()) return; open = []; lock = false; render(); }, 850);
+      }
+    } else {
+      render();
+      msg("もう1枚選んでね");
+    }
+  }
+  const deck = [];
+  SYMS.forEach(sy => { deck.push({ s: sy.s, c: sy.c }); deck.push({ s: sy.s, c: sy.c }); });
+  cards = shuffle(deck);
+  open = []; matched = new Set(); moves = 0; lock = false; over = false;
+  msg("カードをクリックしてめくろう!");
+  render();
+}
+
+/* ================================================================
+   ◉ リバーシ — 戦略CPUと対戦
+   ================================================================ */
+function startReversi(panel){
+  const gen = ++PLAY_GEN.n;
+  const alive = () => gen === PLAY_GEN.n;
+  const N = 8, P = "X", C = "O";
+  const DIRS = [[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]];
+  const WEIGHT = [
+    [120,-30, 12,  6,  6, 12,-30,120],
+    [-30,-60, -4, -4, -4, -4,-60,-30],
+    [ 12, -4,  6,  2,  2,  6, -4, 12],
+    [  6, -4,  2,  1,  1,  2, -4,  6],
+    [  6, -4,  2,  1,  1,  2, -4,  6],
+    [ 12, -4,  6,  2,  2,  6, -4, 12],
+    [-30,-60, -4, -4, -4, -4,-60,-30],
+    [120,-30, 12,  6,  6, 12,-30,120],
+  ];
+  let bd = [], over = false, lock = false;
+  let elBoard, elX, elO, elTurn, elStat, elMsg;
+
+  const inside = (x, y) => x >= 0 && x < N && y >= 0 && y < N;
+  function flips(b, x, y, p){
+    if(b[y][x] !== ".") return [];
+    const opp = p === P ? C : P;
+    const all = [];
+    for(const [dx, dy] of DIRS){
+      const line = [];
+      let cx = x + dx, cy = y + dy;
+      while(inside(cx, cy) && b[cy][cx] === opp){ line.push([cx, cy]); cx += dx; cy += dy; }
+      if(line.length && inside(cx, cy) && b[cy][cx] === p) all.push(...line);
+    }
+    return all;
+  }
+  function moves(b, p){
+    const r = [];
+    for(let y=0;y<N;y++) for(let x=0;x<N;x++)
+      if(b[y][x] === "." && flips(b, x, y, p).length) r.push([x, y]);
+    return r;
+  }
+  function count(p){
+    let n = 0;
+    for(let y=0;y<N;y++) for(let x=0;x<N;x++) if(bd[y][x] === p) n++;
+    return n;
+  }
+  function apply(x, y, p){
+    const f = flips(bd, x, y, p);
+    bd[y][x] = p;
+    f.forEach(([fx, fy]) => bd[fy][fx] = p);
+    return f.length;
+  }
+
+  // ---- DOM は createElement で確実に構築する(innerHTML 解析の問題を根絶) ----
+  panel.textContent = "";
+  const mk = (tag, cls, txt) => {
+    const e = document.createElement(tag);
+    if(cls) e.className = cls;
+    if(txt != null) e.textContent = txt;
+    return e;
+  };
+  const head = mk("div", "pv-head");
+  head.appendChild(mk("span", "pv-title", "◉ リバーシ — CPU対戦"));
+  head.appendChild(mk("span", "pv-sub", "相手の石を 1 つ以上はさむと、はさまれた石がぜんぶひっくり返る。置ける場所は光る。両者とも置けなくなったら石の多い方の勝ち。角は最強の拠点!"));
+  panel.appendChild(head);
+  elTurn = mk("div", "cc-turn");
+  elTurn.appendChild(document.createTextNode("あなた(黒) "));
+  elX = mk("b", null, "2"); elTurn.appendChild(elX);
+  elTurn.appendChild(document.createTextNode(" ・ CPU(白) "));
+  elO = mk("b", null, "2"); elTurn.appendChild(elO);
+  elStat = mk("span", null, ""); elTurn.appendChild(elStat);
+  panel.appendChild(elTurn);
+  elBoard = mk("div", "rv-board");
+  panel.appendChild(elBoard);
+  elMsg = mk("div", "cc-msg", "");
+  panel.appendChild(elMsg);
+
+  const msg = t => { if(elMsg) elMsg.textContent = t; };
+  function render(){
+    if(!elBoard || !elX) return;
+    elBoard.textContent = "";
+    const ms = (!over && !lock) ? moves(bd, P) : [];
+    for(let y=0;y<N;y++) for(let x=0;x<N;x++){
+      const c = mk("button", "rv-cell");
+      c.type = "button";
+      const v = bd[y][x];
+      if(v !== ".") c.appendChild(mk("span", "rv-d " + (v === P ? "black" : "white")));
+      else if(ms.some(m => m[0] === x && m[1] === y)){
+        c.classList.add("can");
+        c.appendChild(mk("span", "rv-hint"));
+        c.onclick = () => play(x, y);
+      }
+      elBoard.appendChild(c);
+    }
+    elX.textContent = String(count(P));
+    elO.textContent = String(count(C));
+    elStat.textContent = over ? " — 対戦終了" : (lock ? " ・ CPUの番…" : " ・ ▼あなたの番");
+  }
+  function endGame(){
+    over = true;
+    const x = count(P), o = count(C);
+    render();
+    playEnd(panel, x > o ? true : x < o ? false : "draw",
+      "黒 " + x + " 対 白 " + o + (x > o ? " — あなたの勝ち!" : x < o ? " — CPUの勝ち…" : " — 引き分け!"), startReversi);
+  }
+  function play(x, y){
+    if(over || lock) return;
+    if(!flips(bd, x, y, P).length){ msg("そこには置けない! 相手の石をはさめる場所に置いてね"); return; }
+    apply(x, y, P);
+    SFX.ok();
+    lock = true;
+    render();
+    msg("はさんでひっくり返した! CPUの番…");
+    setTimeout(() => { if(alive() && !over) cpuTurn(); }, 900);
+  }
+  function afterCpu(){
+    if(over || !alive()) return;
+    if(moves(bd, P).length){
+      lock = false;
+      msg("あなたの番! 光っているマスに置こう");
+      render();
+      return;
+    }
+    if(moves(bd, C).length){
+      msg("置ける場所がない — パス。CPUの番…");
+      render();
+      setTimeout(() => { if(alive() && !over) cpuTurn(); }, 900);
+      return;
+    }
+    endGame();
+  }
+  function cpuTurn(){
+    if(over || !alive()) return;
+    const ms = moves(bd, C);
+    if(!ms.length){
+      if(moves(bd, P).length){
+        lock = false;
+        msg("CPUはパス。あなたの番!");
+        render();
+      } else endGame();
+      return;
+    }
+    let best = ms[0], bs = -Infinity;
+    for(const [x, y] of ms){
+      const t = bd.map(r => r.slice());
+      const s = WEIGHT[y][x] + flips(t, x, y, C).length * 2;
+      if(s > bs){ bs = s; best = [x, y]; }
+    }
+    apply(best[0], best[1], C);
+    SFX.key();
+    render();
+    msg("CPUが置いた。");
+    setTimeout(afterCpu, 700);
+  }
+
+  // ---- 初期化 ----
+  bd = [];
+  for(let y=0;y<N;y++){ const r = []; for(let x=0;x<N;x++) r.push("."); bd.push(r); }
+  bd[3][3] = C; bd[4][4] = C; bd[3][4] = P; bd[4][3] = P;
+  over = false; lock = false;
+  msg("あなたは黒。光っているマスに置いてね!");
+  render();
+}
+
+/* ================================================================
+   初期化・イベント接続
+   ================================================================ */
+$$("#screen-title .run").forEach(b => b.addEventListener("click", () => selectGame(b.dataset.game)));
+$$(".cfgline").forEach(b => b.addEventListener("click", () => toggleCfg(b.dataset.cfg)));
+$("#mute-btn").addEventListener("click", () => {
+  SFX.on = !SFX.on;
+  $("#t-sound").innerHTML = '<span class="kw">' + (SFX.on ? "True" : "False") + "</span>";
+  $("#mute-btn").innerHTML = '♪ sound=<span class="kw">' + (SFX.on ? "True" : "False") + "</span>";
+});
+$("#cfg-btn").addEventListener("click", openCfg);
+$("#cfg-close").addEventListener("click", closeCfg);
+$("#btn-play").addEventListener("click", enterPlay);
+$("#btn-tweet").addEventListener("click", () => {
+  const r = G.lastResult || { title: "GAME-BUILDER", body: "" };
+  const txt = "【GAME-BUILDER】" + r.title + " でタイピング結果をポスト!\n" + r.body + "\nタイピングでゲームを作って、そのまま遊ぶゲームです";
+  window.open("https://twitter.com/intent/tweet?text=" + encodeURIComponent(txt), "_blank", "noopener");
+});
+$("#btn-retry").addEventListener("click", () => selectGame(G.key));
+$("#rd-start").addEventListener("click", () => startCountdown());
+$("#rd-back").addEventListener("click", () => cancelCountdown(true));
+$("#btn-back").addEventListener("click", () => showScreen("title"));
+$("#btn-play-back").addEventListener("click", () => showScreen("title"));
+$("#btn-resume").addEventListener("click", togglePause);
+$("#btn-quit").addEventListener("click", () => finish("quit"));
+
+window.addEventListener("keydown", e => {
+  if(!$("#cfg-overlay").classList.contains("hidden")){
+    if(e.key === "Escape"){ e.preventDefault(); closeCfg(); }
+    return;
+  }
+  if(G.scr === "title"){
+    if(e.key === "ArrowDown" || e.key === "ArrowUp"){
+      e.preventDefault();
+      const items = $$("#screen-title .run");
+      const i = items.indexOf(document.activeElement);
+      const n = i < 0 ? (e.key === "ArrowDown" ? 0 : items.length - 1)
+                      : (i + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
+      items[n].focus();
+    }
+    return;
+  }
+  if(G.scr === "ready"){
+    if(e.key === " " || e.key === "Enter"){ e.preventDefault(); startCountdown(); }
+    else if(e.key === "Escape"){ e.preventDefault(); cancelCountdown(true); }
+    return;
+  }
+  if(G.scr === "result"){
+    if(e.key === "Enter" && document.activeElement.tagName !== "BUTTON"){ e.preventDefault(); enterPlay(); }
+    if(e.key === "Escape") showScreen("title");
+    return;
+  }
+  if(G.scr === "play"){
+    if(e.key === "Escape") showScreen("title");
+    return;
+  }
+  if(G.scr !== "game") return;
+  if(e.key === "Escape"){ e.preventDefault(); togglePause(); return; }
+  if(G.mode === "test" && e.key === "Tab"){ e.preventDefault(); skipWord(); return; }
+  if(G.pause || !G.run || G.done) return;
+  if(e.ctrlKey || e.metaKey || e.altKey) return;
+  if(e.key.length !== 1) return;
+  e.preventDefault();
+  const exp = G.ch[G.pos];
+  if(exp === undefined) return;
+  if(e.key.toLowerCase() === exp.toLowerCase()) onOk(); else onMiss();
+});
+window.addEventListener("blur", () => {
+  if(G.scr === "game" && G.run && !G.pause && !G.done) togglePause();
+  if(G.scr === "ready" && G.counting) cancelCountdown(false);
+});
+
+buildMinimap();
+syncCfg();
+refreshBest();
+showScreen("title");
+</script>
+<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"4edd5f8ec12a48cfa682ab8261b80a79","spa":2}' crossorigin="anonymous"></script>
+</body>
+</html>
